@@ -66,17 +66,14 @@ public class GameActivity extends SDLActivity {
         super.onDestroy();
     }
 
-    /**
-     * Presents wait for the display (FIFO). On a 90 Hz screen a frame then shows for 2 or 3 refreshes (22 or 33 ms)
-     * by turns, which judders even at a fair frame rate, and 60 fps cannot be even there. The game's window asks for the
-     * 60 Hz mode (60 and 30 fps are whole refreshes); with the 45 fps limit it asks for 90 Hz (45 is every second one).
-     */
+    /** Select a same-resolution mode matching the cap; unlimited prefers 120 Hz. */
     private void pickRefreshRate() {
         android.view.Display display = getWindowManager().getDefaultDisplay();
         if (display == null) return;
-        // the settings panel stores the index of the choice: Нет, 30, 45, 60
+        // Preserve the existing preference indices; 90 and 120 are appended.
         int limitIndex = getSharedPreferences("controls", Context.MODE_PRIVATE).getInt("fps_limit", 0);
-        float want = limitIndex == 2 ? 90f : 60f;
+        float want = limitIndex == 2 || limitIndex == 4 ? 90f
+                : limitIndex == 1 || limitIndex == 3 ? 60f : 120f;
         android.view.Display.Mode current = display.getMode();
         android.view.Display.Mode best = null;
         for (android.view.Display.Mode m : display.getSupportedModes()) {

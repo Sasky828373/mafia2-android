@@ -1313,12 +1313,11 @@ M(IDirect3DDevice9, Present) {
     RtLog();
     uint64_t frame = g_frames.fetch_add(1, std::memory_order_relaxed) + 1;  // the watchdog's frame counter (main.cpp)
     ApiLog(frame);
-    // ADPF: how long this frame's work took (from the end of the previous Present to now, before any pacing sleep).
-    {
-        static auto work_start = std::chrono::steady_clock::now();
-        auto now = std::chrono::steady_clock::now();
+    // Report work since the previous Present returned, excluding the previous pacing sleep and WSI wait.
+    static thread_local auto work_start = std::chrono::steady_clock::time_point{};
+    if (work_start != std::chrono::steady_clock::time_point{}) {
+        const auto now = std::chrono::steady_clock::now();
         PerfHintFrame(std::chrono::duration_cast<std::chrono::nanoseconds>(now - work_start).count());
-        work_start = now;
     }
     // fps_limit (mafia2re.ini, the settings panel's presets): frames are paced to at most that rate, which keeps a
     // phone cooler (and its clocks up longer) when the game would otherwise run unevenly above it.
@@ -1421,6 +1420,7 @@ M(IDirect3DDevice9, Present) {
         dst = &bars;
     }
     HRESULT hr = GuardedPresent([&] { return dev->Present(Ptr<RECT>(Arg(c, 1)), dst, nullptr, nullptr); });
+    work_start = std::chrono::steady_clock::now();
     Return(c, uint32_t(hr), 5);
 }
 // Sampler state passes through; the first 200000 calls are tallied once to log the filtering the engine asks for

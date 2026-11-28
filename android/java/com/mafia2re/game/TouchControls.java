@@ -178,7 +178,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
                 new int[] {540, 720, 900, 1080}, true),
         new Setting("Текстуры", "texture_skip_mips", new String[] {"Полные", "Средние", "Низкие"},
                 new int[] {0, 1, 2}, true),
-        new Setting("Лимит FPS", "fps_limit", new String[] {"Нет", "30", "45", "60"}, new int[] {0, 30, 45, 60},
+        new Setting("Лимит FPS", "fps_limit", new String[] {"Нет", "30", "45", "60", "90", "120"}, new int[] {0, 30, 45, 60, 90, 120},
                 true),
         new Setting("Экономия батареи", "battery_saver", new String[] {"Выкл", "Вкл"}, new int[] {0, 1}, true),
         new Setting("Прозрачность", "ui_opacity", new String[] {"40%", "60%", "80%", "100%"},
@@ -924,8 +924,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
             s.index = (s.index + delta + s.values.length) % s.values.length;
             prefs.edit().putInt(s.key, s.index).apply();
             buzz();
-            if (s.key.equals("fps_limit")) nativeSetFpsLimit(s.value());  // applies right away
-            else if (s.engine) restartNeeded = true;
+            if (s.engine) restartNeeded = true;  // FPS cap and display mode are selected at startup
             if (s.engine) writeEngineSettings();
             applyUiSettings();
             return;
@@ -1349,7 +1348,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
             float y = top + rowH * (i % rows) + rowH / 2;
             text.setTextAlign(Paint.Align.LEFT);
             text.setColor(0xfff0e4c8);
-            c.drawText(tr(s.label) + (s.engine && !s.key.equals("fps_limit") ? " *" : ""), colLeft, y + 5 * density,
+            c.drawText(tr(s.label) + (s.engine ? " *" : ""), colLeft, y + 5 * density,
                     text);
             float vx = colRight - 62 * density;
             RectF l = new RectF(vx - 64 * density, y - rowH / 2, vx - 32 * density, y + rowH / 2);
