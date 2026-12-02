@@ -86,7 +86,37 @@ jobs:
         with:
           path: ${{ runner.temp }}/ghidra_12.1.4_PUBLIC
           key: v20-ghidra-linux-12.1.4-20260921-v1
+      - name: Fingerprint private engine inputs
+        id: engine-key
+        run: |
+          set -euo pipefail
+          test "${{ github.event.repository.private }}" = true
+          digest=$({ sha256sum "$RUNNER_TEMP/game/pc/mafia2.exe" "$RUNNER_TEMP"/physx/*.dll | awk '{print $1}'; git ls-tree HEAD third_party/x86recomp tools/recomp re src/native/Makefile native-v20/ExportV20Functions.java; } | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore private generated engine and objects
+        id: engine-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            re/decomp
+            build/recomp
+            build/android/arm64-v8a/gen
+            build/android/arm64-v8a/genx
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v1-${{ steps.engine-key.outputs.digest }}
+      - name: Verify restored engine cache
+        if: steps.engine-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          for m in all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles; do
+            test -s "build/recomp/$m/table.c"
+            if [[ "$m" == all ]]; then d=build/android/arm64-v8a/gen; else d="build/android/arm64-v8a/genx/$m"; fi
+            for f in build/recomp/"$m"/*.c; do test -s "$d/$(basename "${f%.c}").o"; done
+          done
+          # Restored source/object timestamps must not trigger redundant make rebuilds.
+          find build/recomp -type f -exec touch -t 202001010000 {} +
+          find build/android/arm64-v8a/gen build/android/arm64-v8a/genx -type f -exec touch {} +
       - name: Analyze executable and export function list
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ghidra-project" re/decomp build/recomp/all
@@ -94,6 +124,7 @@ jobs:
           test -s re/decomp/functions.csv
           wc -l re/decomp/functions.csv
       - name: Regenerate optimized main engine C
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           export MAFIA2RE_EXE="$RUNNER_TEMP/game/pc/mafia2.exe"
@@ -107,6 +138,7 @@ jobs:
           done
           test -s build/recomp/all/table.c
       - name: Regenerate PhysX and APEX
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           modules=(physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles)
@@ -126,6 +158,7 @@ jobs:
             echo "Generated $m"
           done
       - name: Compile engine and physics objects for Android ARM64
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           targets=()
@@ -141,6 +174,16 @@ jobs:
           test "${#targets[@]}" -gt 1
           make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' "${targets[@]}" > "$RUNNER_TEMP/compile.log" 2>&1 || { echo "::error::Main ARM64 compilation failed"; tail -n 12 "$RUNNER_TEMP/compile.log"; exit 1; }
           echo "Compiled ${#targets[@]} main engine object files."
+      - name: Save private generated engine and objects
+        if: steps.engine-cache.outputs.cache-hit != 'true' && github.event.repository.private == true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            re/decomp
+            build/recomp
+            build/android/arm64-v8a/gen
+            build/android/arm64-v8a/genx
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v1-${{ steps.engine-key.outputs.digest }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
