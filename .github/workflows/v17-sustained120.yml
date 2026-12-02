@@ -12,7 +12,6 @@ jobs:
     env:
       SOURCE_URL: ${{ secrets.V17_SOURCE_URL }}
       BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
-      HEADERS_URL: ${{ secrets.V16_HEADERS_URL }}
     steps:
       - uses: actions/checkout@v4
       - name: Obtain source and validate inputs
@@ -36,6 +35,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.0"
+      - name: Fetch D3D9 and Windows ABI headers
+        run: |
+          git clone --depth 1 https://github.com/misyltoad/dxvk-native.git "$RUNNER_TEMP/dxvk-native"
+          test -f "$RUNNER_TEMP/dxvk-native/include/native/directx/d3d9.h"
+          test -f "$RUNNER_TEMP/dxvk-native/include/native/windows/windows.h"
       - name: Test and compile renderer
         run: |
           cd "$RUNNER_TEMP/v17"
@@ -45,18 +49,13 @@ jobs:
       - name: Package APK
         run: |
           set -euo pipefail
-          if [[ -z "$BASE_URL" || -z "$HEADERS_URL" ]]; then
-            echo "::warning::APK packaging requires V16_BASE_APK_URL and V16_HEADERS_URL; only standalone renderer built."
+          if [[ -z "$BASE_URL" ]]; then
+            echo "::warning::APK packaging requires V16_BASE_APK_URL; only standalone renderer built."
             exit 0
           fi
           cd "$RUNNER_TEMP/v17"
           curl -fsSL "$BASE_URL" -o base.apk
-          curl -fsSL "$HEADERS_URL" -o headers.zip
-          mkdir headers
-          unzip -q headers.zip -d headers
-          header=$(find "$PWD/headers" -path '*/directx/d3d9.h' -print -quit)
-          test -n "$header"
-          export D3D9_HEADERS="$(dirname "$(dirname "$header")")"
+          export D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native"
           export SDL_INCLUDE=/usr/include/SDL2
           export NDK="$ANDROID_HOME/ndk/28.2.13676358"
           bash build-v17-apk.sh base.apk "$RUNNER_TEMP/v17-unsigned.apk"
