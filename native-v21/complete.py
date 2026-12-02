@@ -212,27 +212,25 @@ def host():
         last_flush = now_flush;
     }
     static auto started''')
-    # Avoid polling a 4 MiB hash table repeatedly for hot indirect targets.
+    # Retain the single-load primary fast path. A second independently
+    # indexed shared cache avoids hash table probes on primary collisions,
+    # without emulated TLS calls or changing target identity.
     p="src/native/runtime.cpp"
     edit(p,"    static uint64_t hot[4096];",
-         "    static uint64_t hot[4096];\n    static thread_local uint64_t local_hot[256];")
-    edit(p,"    const uint64_t v = __atomic_load_n(&hot[hi], __ATOMIC_RELAXED);",
-         '''    const uint32_t li = hi & 255u;
-    const uint64_t lv = local_hot[li];
-    if (__builtin_expect(uint32_t(lv >> 32) == target && target, 1))
-        return reinterpret_cast<RecompFn>(base + intptr_t(int32_t(uint32_t(lv))));
-    const uint64_t v = __atomic_load_n(&hot[hi], __ATOMIC_RELAXED);''')
-    edit(p,'''    if (__builtin_expect(uint32_t(v >> 32) == target && target, 1))
-        return reinterpret_cast<RecompFn>(base + intptr_t(int32_t(uint32_t(v))));''',
-         '''    if (__builtin_expect(uint32_t(v >> 32) == target && target, 1)) {
-        local_hot[li] = v;
-        return reinterpret_cast<RecompFn>(base + intptr_t(int32_t(uint32_t(v))));
-    }''')
+         "    static uint64_t hot[4096];\n    static uint64_t hot_secondary[4096];")
+    edit(p,'''    for (uint32_t h = HashOf(target);; h = (h + 1) & ((1u << kHashBits) - 1)) {''',
+         '''    const uint32_t si = ((target ^ (target >> 11)) * 2246822519u) >> 20;
+    const uint64_t secondary = __atomic_load_n(&hot_secondary[si], __ATOMIC_RELAXED);
+    if (__builtin_expect(uint32_t(secondary >> 32) == target && target, 0)) {
+        __atomic_store_n(&hot[hi], secondary, __ATOMIC_RELAXED);
+        return reinterpret_cast<RecompFn>(base + intptr_t(int32_t(uint32_t(secondary))));
+    }
+    for (uint32_t h = HashOf(target);; h = (h + 1) & ((1u << kHashBits) - 1)) {''')
     edit(p,'''            if (off == intptr_t(int32_t(off)))
                 __atomic_store_n(&hot[hi], (uint64_t(target) << 32) | uint32_t(int32_t(off)), __ATOMIC_RELAXED);''',
          '''            if (off == intptr_t(int32_t(off))) {
                 const uint64_t entry = (uint64_t(target) << 32) | uint32_t(int32_t(off));
-                local_hot[li] = entry;
+                __atomic_store_n(&hot_secondary[si], entry, __ATOMIC_RELAXED);
                 __atomic_store_n(&hot[hi], entry, __ATOMIC_RELAXED);
             }''')
 def renderer(root):
@@ -240,8 +238,8 @@ def renderer(root):
     # On a nearly empty frame the extra submit costs more than it overlaps.
     # Preserve early submission for complex scenes, no graphics state change.
     edit(p,'''            (counters.draws != frame.recordingStartDraws || counters.passes != frame.recordingStartPasses)) {''',
-         '''            (counters.draws - frame.recordingStartDraws >= 64 ||
-             counters.passes - frame.recordingStartPasses >= 8)) {''')
+         '''            (counters.draws - frame.recordingStartDraws >= 32 ||
+             counters.passes - frame.recordingStartPasses >= 4)) {''')
     # Keep cache persistence but avoid snapshotting during continuous play
     # every five seconds; snapshots also occur at clean shutdown.
     edit(p,'''    if (frame.serial % 600 == 0)
