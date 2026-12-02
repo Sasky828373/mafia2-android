@@ -223,53 +223,21 @@ jobs:
           files=(mafia2.exe PhysXCore_283.dll NxCooking_283.dll apex_release.dll apex_clothing.dll apex_destructible.dll apex_emitter.dll apex_iofx.dll apex_particles.dll)
           bases=(0x400000 0x10000000 0x10300000 0x10400000 0x10500000 0x10600000 0x10700000 0x10800000 0x10900000)
           py="$RUNNER_TEMP/venv/bin/python"
-          # Packed callback records may begin at any byte offset (e.g. 01ab109a).
+          # Apply exact source edits; preserve Python indentation.
           "$py" - <<'PY'
           from pathlib import Path
-          p=Path("native-v20/discover-indirect.py")
+          p=Path('native-v20/discover-indirect.py')
           s=p.read_text()
           def edit(old,new):
               global s
               assert s.count(old)==1, old[:100]
               s=s.replace(old,new)
-          edit('    a = p.parse_args()', '    p.add_argument("--packed-only", action="store_true")\n    a = p.parse_args()')
-          edit('    for v in immediate:\n        add(v,"decoded-address-operand")', '    if not a.packed_only:\n        for v in immediate:\n            add(v,"decoded-address-operand")')
-          edit('        for alignment in (range(4) if is_exec else (0,)):', '        for alignment in (() if a.packed_only else (range(4) if is_exec else (0,))):')
-          edit('    # Relocation-backed absolute pointers are strong evidence in rebased DLLs.', '''        # Packed records: inspect every byte alignment, but only admit
-                  # corroborated pointer runs rather than isolated random integers.
-                  if not is_exec:
-                      for alignment in range(4):
-                          n=(len(b)-alignment)//4
-                          if n < 2:
-                              continue
-                          run=[]
-                          def flush():
-                              if len(run)>=3 or (len(run)==2 and any(v in known or v in decoded for v in run)):
-                                  for v in run:
-                                      add(v,"packed-pointer-run")
-                          for (v,) in struct.iter_unpack("<I",memoryview(b)[alignment:alignment+4*n]):
-                              if in_code(v):
-                                  run.append(v)
-                              else:
-                                  flush()
-                                  run=[]
-                          flush()
-                          # Function-pointer fields in arrays of packed records.
-                          # Three slots at a consistent stride, with a known
-                          # instruction/entry as independent evidence.
-                          ptrs={i*4+alignment:v for i,(v,) in enumerate(struct.iter_unpack("<I",memoryview(b)[alignment:alignment+4*n])) if in_code(v)}
-                          for off,v in ptrs.items():
-                              for stride in (8,12,16,20,24,28,32):
-                                  w=ptrs.get(off+stride)
-                                  x=ptrs.get(off+2*stride)
-                                  if w is not None and x is not None and any(t in known or t in decoded for t in (v,w,x)):
-                                      for t in (v,w,x):
-                                          add(t,"packed-record-stride")
-              # Relocation-backed absolute pointers are strong evidence in rebased DLLs.'''.replace('\n                  ','\n        ').replace('\n              # Relocation','\n    # Relocation'))
-          edit('    recomp.rebase(a.base)', '''    recomp.rebase(a.base)
-              recomp.NATIVE = (a.base != recomp.ORIG_BASE or recomp.NATIVE_ALWAYS)
-              if recomp.X87_EXITS_FILE and Path(recomp.X87_EXITS_FILE).exists():
-                  recomp.X87_EXITS.update({int(k,16):v for k,v in json.loads(Path(recomp.X87_EXITS_FILE).read_text()).items()})'''.replace('\n              ','\n    '))
+          edit("    a = p.parse_args()", "    p.add_argument(\"--packed-only\", action=\"store_true\")\n    a = p.parse_args()")
+          edit("    for v in immediate:\n        add(v,\"decoded-address-operand\")", "    if not a.packed_only:\n        for v in immediate:\n            add(v,\"decoded-address-operand\")")
+          edit("        for alignment in (range(4) if is_exec else (0,)):", "        for alignment in (() if a.packed_only else (range(4) if is_exec else (0,))):")
+          edit("    # Relocation-backed absolute pointers are strong evidence in rebased DLLs.", "        # Packed records: inspect every byte alignment, including unaligned data.\n        if not is_exec:\n            for alignment in range(4):\n                n = (len(b)-alignment)//4\n                if n < 2:\n                    continue\n                run = []\n                def flush():\n                    if len(run) >= 3 or (len(run) == 2 and any(v in known or v in decoded for v in run)):\n                        for v in run:\n                            add(v, \"packed-pointer-run\")\n                for (v,) in struct.iter_unpack(\"<I\", memoryview(b)[alignment:alignment+4*n]):\n                    if in_code(v):\n                        run.append(v)\n                    else:\n                        flush()\n                        run = []\n                flush()\n                ptrs = {i*4+alignment:v for i,(v,) in enumerate(struct.iter_unpack(\"<I\", memoryview(b)[alignment:alignment+4*n])) if in_code(v)}\n                for off,v in ptrs.items():\n                    for stride in (8,12,16,20,24,28,32):\n                        w = ptrs.get(off+stride)\n                        x = ptrs.get(off+2*stride)\n                        if w is not None and x is not None and any(t in known or t in decoded for t in (v,w,x)):\n                            for t in (v,w,x):\n                                add(t, \"packed-record-stride\")\n    # Relocation-backed absolute pointers are strong evidence in rebased DLLs.")
+          edit("    recomp.rebase(a.base)", "    recomp.rebase(a.base)\n    recomp.NATIVE = (a.base != recomp.ORIG_BASE or recomp.NATIVE_ALWAYS)\n    if recomp.X87_EXITS_FILE and Path(recomp.X87_EXITS_FILE).exists():\n        recomp.X87_EXITS.update({int(k,16):v for k,v in json.loads(Path(recomp.X87_EXITS_FILE).read_text()).items()})")
+          compile(s, str(p), 'exec')
           p.write_text(s)
           PY
           "$py" -m py_compile native-v20/discover-indirect.py
