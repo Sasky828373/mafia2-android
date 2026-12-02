@@ -1,4 +1,4 @@
-import sys, os, zipfile, subprocess, tempfile, pathlib, re
+import sys, os, zipfile, subprocess, tempfile, pathlib, re, copy
 src, engine, out = sys.argv[1:]
 tc = pathlib.Path(os.environ["NDK"])/"toolchains/llvm/prebuilt/linux-x86_64/bin"
 def run(tool,*args):
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as d, zipfile.ZipFile(src) as z:
     with zipfile.ZipFile(out,"w",allowZip64=True) as w:
         for i in z.infolist():
             if i.filename.startswith("META-INF/"): continue
-            w.writestr(i,new.read_bytes() if i.filename==entry else z.read(i))
+            w.writestr(copy.copy(i),new.read_bytes() if i.filename==entry else z.read(i))
     with zipfile.ZipFile(out) as w:
         assert w.testzip() is None
         for n in w.namelist():
