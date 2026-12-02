@@ -1,4 +1,4 @@
-name: V22 FrameWork Fullscreen Native Vulkan
+name: V23 UltraEfficiency Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -7,6 +7,7 @@ on:
       - '.github/workflows/v20-engine.yml'
       - 'native-v20/**'
       - 'native-v22/**'
+      - 'native-v23/**'
 permissions:
   contents: read
 jobs:
@@ -253,6 +254,59 @@ jobs:
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
           key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v6-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
+      - name: Select validated ARM64 CPU tuning
+        id: arm-tune
+        run: |
+          set -euo pipefail
+          python3 -m py_compile native-v23/efficiency.py
+          python3 native-v23/efficiency.py tune
+          cc="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          tune=cortex-a76
+          if printf 'int f(int x){return x+1;}\n' | "$cc" -x c - -march=armv8.2-a+rcpc -mtune=oryon-1 -Werror -c -o "$RUNNER_TEMP/arm-tune.o"; then tune=oryon-1; fi
+          echo "tune=$tune" >> "$GITHUB_OUTPUT"
+          echo "Selected CPU tuning: $tune (ISA unchanged, guest TSO unchanged)"
+      - name: Restore tuned ARM64 engine objects
+        id: tuned-objects
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/android/arm64-v8a/gen
+            build/android/arm64-v8a/genx
+          key: v23-objects-ndk28.2-O2-thin-tso-${{ steps.arm-tune.outputs.tune }}-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
+      - name: Recompile every engine and physics object for selected CPU
+        if: steps.tuned-objects.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          rm -rf build/android/arm64-v8a/gen build/android/arm64-v8a/genx
+          targets=()
+          for f in build/recomp/all/*.c; do
+            n="${f##*/}"
+            targets+=("../../build/android/arm64-v8a/gen/${n%.c}.o")
+          done
+          for f in build/recomp/{physxcore,nxcooking,apex_release,apex_clothing,apex_destructible,apex_emitter,apex_iofx,apex_particles}/*.c; do
+            test -f "$f"
+            targets+=("../../build/android/arm64-v8a/genx/${f#build/recomp/}")
+          done
+          targets=("${targets[@]/%.c/.o}")
+          test "${#targets[@]}" -gt 1
+          make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" ARM_TUNE="${{ steps.arm-tune.outputs.tune }}" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' "${targets[@]}" > "$RUNNER_TEMP/tuned-compile.log" 2>&1 || { tail -n 25 "$RUNNER_TEMP/tuned-compile.log"; exit 1; }
+          echo "Recompiled ${#targets[@]} engine and physics objects with selected CPU tuning."
+      - name: Verify tuned engine object coverage
+        run: |
+          set -euo pipefail
+          for m in all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles; do
+            if [[ "$m" == all ]]; then d=build/android/arm64-v8a/gen; else d="build/android/arm64-v8a/genx/$m"; fi
+            for f in build/recomp/"$m"/*.c; do test -s "$d/$(basename "${f%.c}").o"; done
+          done
+          find build/android/arm64-v8a/gen build/android/arm64-v8a/genx -type f -exec touch {} +
+      - name: Save private tuned engine objects
+        if: steps.tuned-objects.outputs.cache-hit != 'true' && github.event.repository.private == true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/android/arm64-v8a/gen
+            build/android/arm64-v8a/genx
+          key: v23-objects-ndk28.2-O2-thin-tso-${{ steps.arm-tune.outputs.tune }}-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -273,6 +327,7 @@ jobs:
           python3 native-v21/complete.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v22/optimize.py
           python3 native-v22/optimize.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v23/efficiency.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -372,6 +427,7 @@ jobs:
           python3 native-v20/optimize-host.py
           python3 native-v21/complete.py host
           python3 native-v22/optimize.py host
+          python3 native-v23/efficiency.py host
           # Suppress successful allocation spam; preserve allocation failures and crash diagnostics.
           python3 - <<'PY'
           from pathlib import Path
@@ -390,7 +446,7 @@ jobs:
           ) &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
-          make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" DXVK="$RUNNER_TEMP/dxvk-native" DEPS="$RUNNER_TEMP/host-deps" TURNIP="$RUNNER_TEMP/turnip" FFMPEG_ANDROID="$RUNNER_TEMP/ffmpeg-install" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' ../../build/android/arm64-v8a/libmain.so
+          make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" DXVK="$RUNNER_TEMP/dxvk-native" DEPS="$RUNNER_TEMP/host-deps" TURNIP="$RUNNER_TEMP/turnip" FFMPEG_ANDROID="$RUNNER_TEMP/ffmpeg-install" ARM_TUNE="${{ steps.arm-tune.outputs.tune }}" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' ../../build/android/arm64-v8a/libmain.so
           test -s build/android/arm64-v8a/libmain.so
       - name: Check native ABI and package experimental APK
         run: |
@@ -401,12 +457,12 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V22-FrameWork-Fullscreen.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V22-FrameWork-Fullscreen.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V23-UltraEfficiency.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V23-UltraEfficiency.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V22-FrameWork-Fullscreen
+          name: Mafia2-V23-UltraEfficiency
           path: |
             output/*.apk
             build/recomp/v21-reference-coverage.json
