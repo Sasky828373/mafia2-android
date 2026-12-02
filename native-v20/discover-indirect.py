@@ -10,6 +10,8 @@ import json
 import re
 import runpy
 import struct
+import bisect
+import sys
 from pathlib import Path
 
 import capstone
@@ -151,6 +153,32 @@ def main():
             rejected[v] = sorted(reasons)
             continue
         accepted[v] = sorted(reasons)
+    if len(accepted)>50000:
+        raise RuntimeError('Unexpected candidate explosion before preflight')
+    # Preflight candidate translations with the real recompiler before adding them.
+    # The original Ghidra boundaries are kept, so extra entries cannot truncate existing functions.
+    sys.path.insert(0, str(Path('third_party/x86recomp/tools').resolve()))
+    import recomp
+    recomp.load_config(str(Path(a.config).resolve()))
+    recomp.rebase(a.base)
+    recomp.relocate_pe(pe)
+    starts = sorted(set(recomp.load_all_starts()))
+    compiled = {v+delta for v in known | set(accepted)}
+    for v in list(accepted):
+        target = v+delta
+        idx = bisect.bisect_right(starts, target)
+        size = starts[idx]-target if idx < len(starts) else 32
+        try:
+            fc = recomp.FunctionCompiler(md, pe, target, size, compiled)
+            if not fc.ins or fc.ins[0].address != target:
+                raise ValueError('empty entry')
+            fc.compile()
+            if fc.unsupported:
+                raise ValueError('unsupported instructions')
+        except Exception as exc:
+            if 'observed-crash' in accepted[v]:
+                raise RuntimeError(f'Required callback cannot be translated: {target:08x}') from exc
+            rejected[v] = accepted.pop(v) + ['translation-preflight-rejected']
     extra = Path(cfg["EXTRA_FUNCTIONS"])
     old = {int(l,16) for l in extra.read_text().splitlines() if l.strip() and not l.startswith("#")} if extra.exists() else set()
     extra.write_text("# Existing and independently discovered address-taken entries\n" +
