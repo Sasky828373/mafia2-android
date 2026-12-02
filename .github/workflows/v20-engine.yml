@@ -102,9 +102,20 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v3-${{ steps.engine-key.outputs.digest }}
+      - name: Restore exact previous engine cache for incremental repair
+        id: previous-engine-cache
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            re/decomp
+            build/recomp
+            build/android/arm64-v8a/gen
+            build/android/arm64-v8a/genx
           key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v2-${{ steps.engine-key.outputs.digest }}
       - name: Verify restored engine cache
-        if: steps.engine-cache.outputs.cache-hit == 'true'
+        if: steps.engine-cache.outputs.cache-hit == 'true' || steps.previous-engine-cache.outputs.cache-hit == 'true'
         run: |
           set -euo pipefail
           for m in all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles; do
@@ -113,11 +124,14 @@ jobs:
             for f in build/recomp/"$m"/*.c; do test -s "$d/$(basename "${f%.c}").o"; done
           done
           grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c
+          if [[ "${{ steps.engine-cache.outputs.cache-hit }}" == true ]]; then
+            grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
+          fi
           # Restored source/object timestamps must not trigger redundant make rebuilds.
           find build/recomp -type f -exec touch -t 202001010000 {} +
           find build/android/arm64-v8a/gen build/android/arm64-v8a/genx -type f -exec touch {} +
       - name: Analyze executable and export function list
-        if: steps.engine-cache.outputs.cache-hit != 'true'
+        if: steps.engine-cache.outputs.cache-hit != 'true' && steps.previous-engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ghidra-project" re/decomp build/recomp/all
@@ -134,13 +148,31 @@ jobs:
           # Preserve PRE_HOOKS, GATE_HOOKS, and all memory ordering settings.
           sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' tools/recomp/game.py
           RECOMP_CONFIG="$GITHUB_WORKSPACE/tools/recomp/game.py" "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/data_entries.py
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import os, pefile, capstone
+          from pathlib import Path
+          pe = pefile.PE(os.environ["MAFIA2RE_EXE"], fast_load=True)
+          va = 0x0077818d
+          rva = va - pe.OPTIONAL_HEADER.ImageBase
+          section = pe.get_section_by_rva(rva)
+          assert section is not None and section.Characteristics & 0x20000000, "Crash target outside executable section"
+          data = pe.get_data(rva, 32)
+          md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+          first = next(md.disasm(data, va, count=1), None)
+          assert first is not None and first.mnemonic not in ("int3", "ud2"), "Invalid callback target"
+          p = Path("re/decomp/extra_functions.txt")
+          with p.open("a") as out:
+              out.write(f"{va:08x}\n")
+          print("Seeded verified executable callback at 0077818d")
+          PY
           for pass in 1 2; do
             "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/recomp.py --functions all --split 400 --out build/recomp/all > "$RUNNER_TEMP/recomp-$pass.log" 2>&1 || { echo "::error::Main recompiler failed on pass $pass"; exit 1; }
             grep -E 'functions in .* files|entries discovered|x87 exits:' "$RUNNER_TEMP/recomp-$pass.log" || true
           done
           test -s build/recomp/all/table.c
+          grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c || { echo "::error::Missing main engine callback"; exit 1; }
       - name: Regenerate PhysX and APEX
-        if: steps.engine-cache.outputs.cache-hit != 'true'
+        if: steps.engine-cache.outputs.cache-hit != 'true' && steps.previous-engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           modules=(physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles)
@@ -205,7 +237,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v2-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v3-${{ steps.engine-key.outputs.digest }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -320,6 +352,24 @@ jobs:
         run: |
           set -euo pipefail
           python3 native-v20/optimize-host.py
+          # Suppress successful allocation spam; preserve allocation failures and crash diagnostics.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("src/native/kernel32.cpp")
+          s = p.read_text()
+          old = '    if (size >= (64u << 10)) Log("VirtualAlloc(%08x, %x KiB, type %x) -> %08x", addr, size >> 10, Arg(c, 2), r);'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, '    // Successful ordinary allocations are not logged.'))
+          PY
+          (
+            while sleep 30; do
+              echo "=== Link heartbeat $(date -u +%T) ==="
+              free -m
+              ps -eo pid,comm,etime,pcpu,rss --sort=-pcpu | head -n 10 || true
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
           make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" DXVK="$RUNNER_TEMP/dxvk-native" DEPS="$RUNNER_TEMP/host-deps" TURNIP="$RUNNER_TEMP/turnip" FFMPEG_ANDROID="$RUNNER_TEMP/ffmpeg-install" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' ../../build/android/arm64-v8a/libmain.so
           test -s build/android/arm64-v8a/libmain.so
       - name: Check native ABI and package experimental APK
