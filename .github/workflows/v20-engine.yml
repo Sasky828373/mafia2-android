@@ -1,4 +1,4 @@
-name: V21 Original Engine Coverage and Sustained120
+name: V22 FrameWork Fullscreen Native Vulkan
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/v20-engine.yml'
       - 'native-v20/**'
+      - 'native-v22/**'
 permissions:
   contents: read
 jobs:
@@ -270,6 +271,8 @@ jobs:
           test -f "$RUNNER_TEMP/v19/build-v17-apk.sh"
           python3 native-v19/apply-v19.py "$RUNNER_TEMP/v19"
           python3 native-v21/complete.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v22/optimize.py
+          python3 native-v22/optimize.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -368,6 +371,7 @@ jobs:
           set -euo pipefail
           python3 native-v20/optimize-host.py
           python3 native-v21/complete.py host
+          python3 native-v22/optimize.py host
           # Suppress successful allocation spam; preserve allocation failures and crash diagnostics.
           python3 - <<'PY'
           from pathlib import Path
@@ -397,12 +401,12 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V21-Sustained120.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V21-Sustained120.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V22-FrameWork-Fullscreen.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V22-FrameWork-Fullscreen.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V21-Sustained120
+          name: Mafia2-V22-FrameWork-Fullscreen
           path: |
             output/*.apk
             build/recomp/v21-reference-coverage.json
