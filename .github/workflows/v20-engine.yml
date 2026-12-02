@@ -102,7 +102,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v1-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v2-${{ steps.engine-key.outputs.digest }}
       - name: Verify restored engine cache
         if: steps.engine-cache.outputs.cache-hit == 'true'
         run: |
@@ -112,6 +112,7 @@ jobs:
             if [[ "$m" == all ]]; then d=build/android/arm64-v8a/gen; else d="build/android/arm64-v8a/genx/$m"; fi
             for f in build/recomp/"$m"/*.c; do test -s "$d/$(basename "${f%.c}").o"; done
           done
+          grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c
           # Restored source/object timestamps must not trigger redundant make rebuilds.
           find build/recomp -type f -exec touch -t 202001010000 {} +
           find build/android/arm64-v8a/gen build/android/arm64-v8a/genx -type f -exec touch {} +
@@ -132,6 +133,7 @@ jobs:
           # Optional function tracing costs instructions at every guest function entry.
           # Preserve PRE_HOOKS, GATE_HOOKS, and all memory ordering settings.
           sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' tools/recomp/game.py
+          RECOMP_CONFIG="$GITHUB_WORKSPACE/tools/recomp/game.py" "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/data_entries.py
           for pass in 1 2; do
             "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/recomp.py --functions all --split 400 --out build/recomp/all > "$RUNNER_TEMP/recomp-$pass.log" 2>&1 || { echo "::error::Main recompiler failed on pass $pass"; exit 1; }
             grep -E 'functions in .* files|entries discovered|x87 exits:' "$RUNNER_TEMP/recomp-$pass.log" || true
@@ -152,9 +154,29 @@ jobs:
             export "MAFIA2RE_${m^^}=$dll"
             export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits_$m.json"
             sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' "tools/recomp/$m.py"
+            RECOMP_CONFIG="$GITHUB_WORKSPACE/tools/recomp/$m.py" "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/data_entries.py
+            if [[ "$m" == apex_release ]]; then
+              "$RUNNER_TEMP/venv/bin/python" - "$dll" <<'PY'
+          import sys, pefile
+          from pathlib import Path
+          pe = pefile.PE(sys.argv[1], fast_load=True)
+          rva = 0x308e0
+          expected = bytes.fromhex("56 6a 04 6a 20 e8 65 6d 00 00 8b f0")
+          if pe.get_data(rva, len(expected)) != expected:
+              raise SystemExit("APEX_release.dll differs from device crash log; use matching game DLL in MAFIA2_PHYSX_URL")
+          va = pe.OPTIONAL_HEADER.ImageBase + rva
+          p = Path("re/decomp/apex_release/extra_functions.txt")
+          with p.open("a") as out:
+              out.write(f"{va:08x}\n")
+          print("Verified and seeded APEX indirect callback at runtime VA 104308e0")
+          PY
+            fi
             for pass in 1 2; do
               "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/recomp.py --config "tools/recomp/$m.py" --functions all --split 400 --base "${bases[i]}" --out "build/recomp/$m" > "$RUNNER_TEMP/recomp-$m-$pass.log" 2>&1 || { echo "::error::Recompiler failed for $m"; exit 1; }
             done
+            if [[ "$m" == apex_release ]]; then
+              grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c || { echo "::error::Missing APEX callback in generated table"; exit 1; }
+            fi
             echo "Generated $m"
           done
       - name: Compile engine and physics objects for Android ARM64
@@ -183,7 +205,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v1-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v2-${{ steps.engine-key.outputs.digest }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
