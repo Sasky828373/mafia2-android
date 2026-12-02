@@ -1,0 +1,64 @@
+name: V17 Native Vulkan ARM64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/v17-native-vulkan]
+    paths:
+      - 'native-v17/**'
+      - '.github/workflows/v17-native-vulkan.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential unzip libvulkan-dev mesa-vulkan-drivers libsdl2-dev
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+      - name: Extract renderer source
+        run: |
+          mkdir -p "$RUNNER_TEMP/v17" output
+          unzip -q native-v17/Mafia2-Vulkan-ProUBWC-V17-Quellcode.zip -d "$RUNNER_TEMP/v17"
+      - name: Check pixels and build Android renderer
+        working-directory: ${{ runner.temp }}/v17
+        run: |
+          export VK_ICD_FILENAMES
+          VK_ICD_FILENAMES=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$VK_ICD_FILENAMES"
+          printf 'VK_ICD_FILENAMES=%s\n' "$VK_ICD_FILENAMES" >> "$GITHUB_ENV"
+          make -j3 check-work check
+          make -j3 android NDK="$ANDROID_HOME/ndk/28.2.13676358" ANDROID_API=26
+          cp build/android-arm64-v8a/libm2vk.so "$GITHUB_WORKSPACE/output/"
+      - name: Build unsigned APK with configured inputs
+        env:
+          BASE_APK_URL: ${{ secrets.V17_BASE_APK_URL || secrets.V16_BASE_APK_URL }}
+          HEADERS_URL: ${{ secrets.V17_HEADERS_URL || secrets.V16_HEADERS_URL }}
+        working-directory: ${{ runner.temp }}/v17
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE_APK_URL" || -z "$HEADERS_URL" ]]; then
+            echo '::notice::Renderer built. APK packaging requires a compatible base APK and D3D9 headers.'
+            exit 0
+          fi
+          curl --fail --silent --show-error --location "$BASE_APK_URL" -o base.apk
+          curl --fail --silent --show-error --location "$HEADERS_URL" -o headers.zip
+          unzip -q headers.zip -d headers
+          header=$(find "$PWD/headers" -path '*/directx/d3d9.h' -print -quit)
+          test -n "$header"
+          export D3D9_HEADERS="$(dirname "$(dirname "$header")")"
+          export SDL_INCLUDE=/usr/include/SDL2
+          export NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          make check-bridge
+          bash build-apk.sh base.apk "$GITHUB_WORKSPACE/output/Mafia2-V17-unsigned.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mafia2-V17-ARM64
+          path: output/
+          if-no-files-found: error
