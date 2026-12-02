@@ -1,4 +1,4 @@
-name: V20 CoverageFix native APK
+name: V20 Gameplay PackedTable Fix
 on:
   workflow_dispatch:
   push:
@@ -102,7 +102,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v4-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v5-${{ steps.engine-key.outputs.digest }}
       - name: Restore exact previous engine cache for incremental repair
         id: previous-engine-cache
         if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -113,7 +113,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v3-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v4-${{ steps.engine-key.outputs.digest }}
       - name: Verify restored engine cache
         if: steps.engine-cache.outputs.cache-hit == 'true' || steps.previous-engine-cache.outputs.cache-hit == 'true'
         run: |
@@ -127,6 +127,7 @@ jobs:
           if [[ "${{ steps.engine-cache.outputs.cache-hit }}" == true ]]; then
             grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
             grep -Fq "{0x00780106u, f_00780106}" build/recomp/all/table.c
+            for va in 00e84ced 00e84cf2 00e8d861 00e8d721; do grep -Fq "{0x${va}u, f_${va}}" build/recomp/all/table.c; done
             for m in all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles; do test -s "build/recomp/$m/indirect-coverage.json"; done
           fi
           # Restored source/object timestamps must not trigger redundant make rebuilds.
@@ -222,6 +223,55 @@ jobs:
           files=(mafia2.exe PhysXCore_283.dll NxCooking_283.dll apex_release.dll apex_clothing.dll apex_destructible.dll apex_emitter.dll apex_iofx.dll apex_particles.dll)
           bases=(0x400000 0x10000000 0x10300000 0x10400000 0x10500000 0x10600000 0x10700000 0x10800000 0x10900000)
           py="$RUNNER_TEMP/venv/bin/python"
+          # Packed callback records may begin at any byte offset (e.g. 01ab109a).
+          "$py" - <<'PY'
+          from pathlib import Path
+          p=Path("native-v20/discover-indirect.py")
+          s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1, old[:100]
+              s=s.replace(old,new)
+          edit('    a = p.parse_args()', '    p.add_argument("--packed-only", action="store_true")\n    a = p.parse_args()')
+          edit('    for v in immediate:\n        add(v,"decoded-address-operand")', '    if not a.packed_only:\n        for v in immediate:\n            add(v,"decoded-address-operand")')
+          edit('        for alignment in (range(4) if is_exec else (0,)):', '        for alignment in (() if a.packed_only else (range(4) if is_exec else (0,))):')
+          edit('    # Relocation-backed absolute pointers are strong evidence in rebased DLLs.', '''        # Packed records: inspect every byte alignment, but only admit
+                  # corroborated pointer runs rather than isolated random integers.
+                  if not is_exec:
+                      for alignment in range(4):
+                          n=(len(b)-alignment)//4
+                          if n < 2:
+                              continue
+                          run=[]
+                          def flush():
+                              if len(run)>=3 or (len(run)==2 and any(v in known or v in decoded for v in run)):
+                                  for v in run:
+                                      add(v,"packed-pointer-run")
+                          for (v,) in struct.iter_unpack("<I",memoryview(b)[alignment:alignment+4*n]):
+                              if in_code(v):
+                                  run.append(v)
+                              else:
+                                  flush()
+                                  run=[]
+                          flush()
+                          # Function-pointer fields in arrays of packed records.
+                          # Three slots at a consistent stride, with a known
+                          # instruction/entry as independent evidence.
+                          ptrs={i*4+alignment:v for i,(v,) in enumerate(struct.iter_unpack("<I",memoryview(b)[alignment:alignment+4*n])) if in_code(v)}
+                          for off,v in ptrs.items():
+                              for stride in (8,12,16,20,24,28,32):
+                                  w=ptrs.get(off+stride)
+                                  x=ptrs.get(off+2*stride)
+                                  if w is not None and x is not None and any(t in known or t in decoded for t in (v,w,x)):
+                                      for t in (v,w,x):
+                                          add(t,"packed-record-stride")
+              # Relocation-backed absolute pointers are strong evidence in rebased DLLs.'''.replace('\n                  ','\n        ').replace('\n              # Relocation','\n    # Relocation'))
+          edit('    recomp.rebase(a.base)', '''    recomp.rebase(a.base)
+              recomp.NATIVE = (a.base != recomp.ORIG_BASE or recomp.NATIVE_ALWAYS)
+              if recomp.X87_EXITS_FILE and Path(recomp.X87_EXITS_FILE).exists():
+                  recomp.X87_EXITS.update({int(k,16):v for k,v in json.loads(Path(recomp.X87_EXITS_FILE).read_text()).items()})'''.replace('\n              ','\n    '))
+          p.write_text(s)
+          PY
           "$py" -m py_compile native-v20/discover-indirect.py
           for i in "${!modules[@]}"; do
             m="${modules[i]}"
@@ -230,13 +280,14 @@ jobs:
             if [[ "$m" == all ]]; then
               cfg=tools/recomp/game.py
               export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits.json"
-              extra=(--required 0x0077818d --required 0x00780106 --vtable 0x0193e858)
+              extra=(--required 0x0077818d --required 0x00780106 --required 0x00e84ced --required 0x00e84cf2 --required 0x00e8d861 --required 0x00e8d721 --vtable 0x0193e858 --vtable 0x01ab109a)
             else
               export "MAFIA2RE_${m^^}=$RUNNER_TEMP/physx/${files[i]}"
               export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits_$m.json"
               if [[ "$m" == apex_release ]]; then extra=(--required 0x104308e0); fi
             fi
             sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' "$cfg"
+            if [[ "${{ steps.previous-engine-cache.outputs.cache-hit }}" == true ]]; then extra+=(--packed-only); fi
             "$py" -I native-v20/discover-indirect.py --config "$cfg" --out "build/recomp/$m" --base "${bases[i]}" "${extra[@]}"
             if "$py" -c 'import json,sys; sys.exit(not bool(json.load(open(sys.argv[1]))["accepted"]))' "build/recomp/$m/indirect-coverage.json"; then
               for pass in 1 2; do
@@ -258,6 +309,7 @@ jobs:
           grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
           grep -Fq "{0x00780106u, f_00780106}" build/recomp/all/table.c
           grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c
+          for va in 00e84ced 00e84cf2 00e8d861 00e8d721; do grep -Fq "{0x${va}u, f_${va}}" build/recomp/all/table.c; done
           "$py" - <<'PY'
           from pathlib import Path
           import re
@@ -291,7 +343,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v4-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v5-${{ steps.engine-key.outputs.digest }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -435,11 +487,11 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V20-CoverageFix.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V20-CoverageFix.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V20-GameplayFix.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V20-GameplayFix.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V20-CoverageFix
+          name: Mafia2-V20-GameplayFix
           path: output/*.apk
           if-no-files-found: error
