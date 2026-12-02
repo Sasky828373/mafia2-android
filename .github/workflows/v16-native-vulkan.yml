@@ -1,0 +1,60 @@
+name: V16 Native Vulkan ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/v16-native-vulkan]
+    paths: ['native-v16/**']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.0"
+      - name: Extract V16 source
+        run: |
+          mkdir -p "$RUNNER_TEMP/v16" output
+          unzip -q native-v16/Mafia2-Vulkan-ProUBWC-V16-WorkReduction-Quellcode.zip -d "$RUNNER_TEMP/v16"
+      - name: Test and compile native renderer
+        run: |
+          cd "$RUNNER_TEMP/v16"
+          make check-work
+          make -j4 android NDK="$ANDROID_HOME/ndk/28.2.13676358" ANDROID_API=26
+          cp build/android-arm64-v8a/libm2vk.so "$GITHUB_WORKSPACE/output/"
+      - name: Package APK when private inputs are configured
+        env:
+          BASE_APK_URL: ${{ secrets.V16_BASE_APK_URL }}
+          HEADERS_URL: ${{ secrets.V16_HEADERS_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE_APK_URL" || -z "$HEADERS_URL" ]]; then
+            echo "::notice::Renderer only: configure V16_BASE_APK_URL and V16_HEADERS_URL for APK packaging."
+            exit 0
+          fi
+          cd "$RUNNER_TEMP/v16"
+          curl --fail --silent --show-error --location "$BASE_APK_URL" -o base.apk
+          curl --fail --silent --show-error --location "$HEADERS_URL" -o headers.zip
+          mkdir headers
+          unzip -q headers.zip -d headers
+          header=$(find "$PWD/headers" -path '*/directx/d3d9.h' -print -quit)
+          test -n "$header"
+          export D3D9_HEADERS="$(dirname "$(dirname "$header")")"
+          export SDL_INCLUDE=/usr/include/SDL2
+          export NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          bash build-v16-apk.sh base.apk "$RUNNER_TEMP/v16-unsigned.apk"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v16-unsigned.apk" "$RUNNER_TEMP/v16-aligned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/v16-test.jks" -storepass android -keypass android -alias v16test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V16 Test"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v16-test.jks" --ks-pass pass:android --key-pass pass:android --out "$GITHUB_WORKSPACE/output/Mafia2-V16-test.apk" "$RUNNER_TEMP/v16-aligned.apk"
+          "$bt/apksigner" verify --verbose "$GITHUB_WORKSPACE/output/Mafia2-V16-test.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mafia2-V16-ARM64
+          path: output/
+          if-no-files-found: error
