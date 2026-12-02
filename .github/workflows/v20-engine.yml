@@ -1,4 +1,4 @@
-name: V25 Precision Native Vulkan
+name: V26 MajorWork Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -10,6 +10,7 @@ on:
       - 'native-v23/**'
       - 'native-v24/**'
       - 'native-v25/**'
+      - 'native-v26/**'
 permissions:
   contents: read
 jobs:
@@ -348,6 +349,8 @@ jobs:
           python3 native-v24/refine.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v25/precision.py
           python3 native-v25/precision.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v26/major.py
+          python3 native-v26/major.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -396,6 +399,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/v19"
           make check-work
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror tests/v26_work.cpp -o "$RUNNER_TEMP/v26-work-test"
+          "$RUNNER_TEMP/v26-work-test"
           make -j4 android NDK="$ANDROID_HOME/ndk/28.2.13676358" ANDROID_API=26
       - name: Restore public FFmpeg libraries
         id: ffmpeg-cache
@@ -501,12 +506,12 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V25-Precision.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V25-Precision.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V26-MajorWork.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V26-MajorWork.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V25-Precision
+          name: Mafia2-V26-MajorWork
           path: |
             output/*.apk
             build/recomp/v21-reference-coverage.json
