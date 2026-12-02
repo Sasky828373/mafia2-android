@@ -187,8 +187,8 @@ std::pair<VkBuffer, VkDeviceSize> Renderer::Impl::resolveGeometry''')
 }
 
 bool Renderer::needsSamplingTransition(Texture id) const {''')
-    edit(root/"include/m2vk.hpp",'''    bool needsSamplingTransition(Texture id) const;''','''    bool textureIdle(Texture id) const;
-    bool needsSamplingTransition(Texture id) const;''')
+    edit(root/"include/m2vk.hpp",'''    bool needsSamplingTransition(Texture texture) const;''','''    bool textureIdle(Texture texture) const;
+    bool needsSamplingTransition(Texture texture) const;''')
     p=root/"bridge.cpp"
     edit(p,'''        if (handle && (!fullReplacement || data.size() <= 256 * 1024)) {''','''        if (handle && (!fullReplacement || data.size() <= 256 * 1024 || renderer->textureIdle(handle))) {''')
     # Reset is a new revision, not a return to revision 1. Old uniform
