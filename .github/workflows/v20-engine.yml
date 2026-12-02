@@ -1,4 +1,4 @@
-name: V20 All-in-one experimental native APK
+name: V20 CoverageFix native APK
 on:
   workflow_dispatch:
   push:
@@ -102,7 +102,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v3-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v4-${{ steps.engine-key.outputs.digest }}
       - name: Restore exact previous engine cache for incremental repair
         id: previous-engine-cache
         if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -113,7 +113,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v2-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v3-${{ steps.engine-key.outputs.digest }}
       - name: Verify restored engine cache
         if: steps.engine-cache.outputs.cache-hit == 'true' || steps.previous-engine-cache.outputs.cache-hit == 'true'
         run: |
@@ -126,6 +126,8 @@ jobs:
           grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c
           if [[ "${{ steps.engine-cache.outputs.cache-hit }}" == true ]]; then
             grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
+            grep -Fq "{0x00780106u, f_00780106}" build/recomp/all/table.c
+            for m in all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles; do test -s "build/recomp/$m/indirect-coverage.json"; done
           fi
           # Restored source/object timestamps must not trigger redundant make rebuilds.
           find build/recomp -type f -exec touch -t 202001010000 {} +
@@ -139,7 +141,7 @@ jobs:
           test -s re/decomp/functions.csv
           wc -l re/decomp/functions.csv
       - name: Regenerate optimized main engine C
-        if: steps.engine-cache.outputs.cache-hit != 'true'
+        if: steps.engine-cache.outputs.cache-hit != 'true' && steps.previous-engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           export MAFIA2RE_EXE="$RUNNER_TEMP/game/pc/mafia2.exe"
@@ -211,6 +213,58 @@ jobs:
             fi
             echo "Generated $m"
           done
+      - name: Audit and translate indirect entries in all nine images
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          export MAFIA2RE_EXE="$RUNNER_TEMP/game/pc/mafia2.exe"
+          modules=(all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles)
+          files=(mafia2.exe PhysXCore_283.dll NxCooking_283.dll apex_release.dll apex_clothing.dll apex_destructible.dll apex_emitter.dll apex_iofx.dll apex_particles.dll)
+          bases=(0x400000 0x10000000 0x10300000 0x10400000 0x10500000 0x10600000 0x10700000 0x10800000 0x10900000)
+          py="$RUNNER_TEMP/venv/bin/python"
+          "$py" -m py_compile native-v20/discover-indirect.py
+          for i in "${!modules[@]}"; do
+            m="${modules[i]}"
+            cfg="tools/recomp/$m.py"
+            extra=()
+            if [[ "$m" == all ]]; then
+              cfg=tools/recomp/game.py
+              export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits.json"
+              extra=(--required 0x0077818d --required 0x00780106 --vtable 0x0193e858)
+            else
+              export "MAFIA2RE_${m^^}=$RUNNER_TEMP/physx/${files[i]}"
+              export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits_$m.json"
+              if [[ "$m" == apex_release ]]; then extra=(--required 0x104308e0); fi
+            fi
+            sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' "$cfg"
+            "$py" -I native-v20/discover-indirect.py --config "$cfg" --out "build/recomp/$m" --base "${bases[i]}" "${extra[@]}"
+            if "$py" -c 'import json,sys; sys.exit(not bool(json.load(open(sys.argv[1]))["accepted"]))' "build/recomp/$m/indirect-coverage.json"; then
+              for pass in 1 2; do
+                "$py" -I third_party/x86recomp/tools/recomp.py --config "$cfg" --functions all --split 400 --base "${bases[i]}" --out "build/recomp/$m" > "$RUNNER_TEMP/coverage-$m-$pass.log" 2>&1 || { echo "::error::Coverage translation failed for $m"; exit 1; }
+                grep -E 'functions in .* files|entries discovered|x87 exits:' "$RUNNER_TEMP/coverage-$m-$pass.log" || true
+              done
+            fi
+            "$py" - "$m" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          p=Path("build/recomp")/sys.argv[1]
+          report=json.loads((p/"indirect-coverage.json").read_text())
+          table=set(re.findall(r"\{0x([0-9a-f]{8})u, f_[0-9a-f]{8}\}",(p/"table.c").read_text()))
+          missing=set(report["accepted"])-table
+          assert not missing, f"{len(missing)} accepted entries absent from dispatch table"
+          print(f"{sys.argv[1]}: verified {len(report['accepted'])} additional dispatch entries")
+          PY
+          done
+          grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
+          grep -Fq "{0x00780106u, f_00780106}" build/recomp/all/table.c
+          grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c
+          "$py" - <<'PY'
+          from pathlib import Path
+          import re
+          n=sum(len(re.findall(r"\{0x[0-9a-f]{8}u, f_[0-9a-f]{8}\}",p.read_text())) for p in Path("build/recomp").glob("*/table.c"))
+          assert n < 196608, f"Dispatch table load too high: {n}"
+          print(f"Verified total dispatch entries: {n}; hash capacity 262144")
+          PY
       - name: Compile engine and physics objects for Android ARM64
         if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
@@ -237,7 +291,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v3-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v4-${{ steps.engine-key.outputs.digest }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -381,11 +435,11 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V20-experimental.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V20-experimental.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V20-CoverageFix.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V20-CoverageFix.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V20-experimental
+          name: Mafia2-V20-CoverageFix
           path: output/*.apk
           if-no-files-found: error
