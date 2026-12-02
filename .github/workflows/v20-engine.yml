@@ -66,12 +66,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore public Ghidra distribution
+        id: ghidra-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ghidra_12.1.4_PUBLIC
+          key: v20-ghidra-linux-12.1.4-20260921-v1
       - name: Install analysis tools
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip -o "$RUNNER_TEMP/ghidra.zip"
-          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+          if [[ ! -x "$RUNNER_TEMP/ghidra_12.1.4_PUBLIC/support/analyzeHeadless" ]]; then
+            curl -fsSL --retry 3 https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip -o "$RUNNER_TEMP/ghidra.zip"
+            unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+          fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+      - name: Save public Ghidra distribution
+        if: steps.ghidra-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ghidra_12.1.4_PUBLIC
+          key: v20-ghidra-linux-12.1.4-20260921-v1
       - name: Analyze executable and export function list
         run: |
           set -euo pipefail
@@ -149,11 +163,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev cmake ninja-build
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.0"
+      - name: Restore public SPIRV build
+        id: spirv-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/spirv-tools
+            ${{ runner.temp }}/spirv-build
+          key: v20-spirv-f289d047-09913f08-ndk28.2-api26-${{ runner.os }}-v1
       - name: Build pinned Khronos SPIRV optimizer for Android ARM64
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/spirv-tools"
           build="$RUNNER_TEMP/spirv-build"
+          if [[ ! -f "$build/source/opt/libSPIRV-Tools-opt.a" || ! -f "$build/source/libSPIRV-Tools.a" ]]; then
           git clone --depth 1 --branch v2025.1 https://github.com/KhronosGroup/SPIRV-Tools.git "$root"
           git -C "$root" rev-parse HEAD | grep -Fx f289d047f49fb60488301ec62bafab85573668cc
           git init "$root/external/spirv-headers"
@@ -161,10 +184,19 @@ jobs:
           git -C "$root/external/spirv-headers" checkout --detach FETCH_HEAD
           cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF -DSPIRV_TOOLS_BUILD_STATIC=ON
           cmake --build "$build" --target SPIRV-Tools-opt -j 4
+          fi
           test -f "$build/source/opt/libSPIRV-Tools-opt.a"
           test -f "$build/source/libSPIRV-Tools.a"
           echo "SPIRV_OPT_ROOT=$root" >> "$GITHUB_ENV"
           echo "SPIRV_OPT_BUILD=$build" >> "$GITHUB_ENV"
+      - name: Save public SPIRV build
+        if: steps.spirv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/spirv-tools
+            ${{ runner.temp }}/spirv-build
+          key: v20-spirv-f289d047-09913f08-ndk28.2-api26-${{ runner.os }}-v1
       - name: Fetch D3D9 and Windows ABI headers
         run: |
           git clone --depth 1 https://github.com/misyltoad/dxvk-native.git "$RUNNER_TEMP/dxvk-native"
@@ -175,6 +207,12 @@ jobs:
           cd "$RUNNER_TEMP/v19"
           make check-work
           make -j4 android NDK="$ANDROID_HOME/ndk/28.2.13676358" ANDROID_API=26
+      - name: Restore public FFmpeg libraries
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-install
+          key: v20-ffmpeg-n7.1.1-bink-ndk28.2-api26-arm64-v1
       - name: Build native bridge and host dependencies
         run: |
           set -euo pipefail
@@ -199,12 +237,20 @@ jobs:
             test -n "$p"
             cp "$p" "$RUNNER_TEMP/turnip/lib/"
           done
+          if [[ ! -f "$RUNNER_TEMP/ffmpeg-install/lib/libavcodec.a" || ! -f "$RUNNER_TEMP/ffmpeg-install/lib/libavformat.a" || ! -f "$RUNNER_TEMP/ffmpeg-install/lib/libavutil.a" ]]; then
           git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffmpeg"
           cd "$RUNNER_TEMP/ffmpeg"
           tc="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           ./configure --prefix="$RUNNER_TEMP/ffmpeg-install" --target-os=android --arch=aarch64 --enable-cross-compile --cc="$tc/aarch64-linux-android26-clang" --ar="$tc/llvm-ar" --nm="$tc/llvm-nm" --ranlib="$tc/llvm-ranlib" --strip="$tc/llvm-strip" --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect --enable-pic --enable-static --disable-shared --enable-avcodec --enable-avformat --enable-avutil --enable-demuxer=bink --enable-decoder=bink,binkaudio_dct,binkaudio_rdft --enable-protocol=file
           make -j4
           make install
+          fi
+      - name: Save public FFmpeg libraries
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-install
+          key: v20-ffmpeg-n7.1.1-bink-ndk28.2-api26-arm64-v1
       - name: Link optimized ARM64 engine and physics
         run: |
           set -euo pipefail
