@@ -1,0 +1,100 @@
+name: V19 ShaderWork ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/v19-shader-work]
+    paths:
+      - 'native-v19/**'
+      - '.github/workflows/v19-shader-work.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SOURCE_URL: ${{ secrets.V18_SOURCE_URL }}
+      BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain source and validate inputs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v19" output
+          if test -f native-v18/Makefile; then
+            cp -a native-v18/. "$RUNNER_TEMP/v19/"
+          elif test -f native-v18/Mafia2-Vulkan-ProUBWC-V18-Ultra120-Quellcode.zip; then
+            unzip -q native-v18/Mafia2-Vulkan-ProUBWC-V18-Ultra120-Quellcode.zip -d "$RUNNER_TEMP/v19"
+          elif test -n "$SOURCE_URL"; then
+            curl -fsSL "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+            unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/v19"
+          else
+            echo "::error::V18 source archive is missing. Upload to native-v18 or configure V18_SOURCE_URL."
+            exit 1
+          fi
+          test -f "$RUNNER_TEMP/v19/build-v17-apk.sh"
+          python3 native-v19/apply-v19.py "$RUNNER_TEMP/v19"
+      - name: Install Android toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev cmake ninja-build
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.0"
+      - name: Build pinned Khronos SPIRV optimizer for Android ARM64
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/spirv-tools"
+          build="$RUNNER_TEMP/spirv-build"
+          git clone --depth 1 --branch v2025.1 https://github.com/KhronosGroup/SPIRV-Tools.git "$root"
+          git -C "$root" rev-parse HEAD | grep -Fx f289d047f49fb60488301ec62bafab85573668cc
+          git init "$root/external/spirv-headers"
+          git -C "$root/external/spirv-headers" fetch --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git 09913f088a1197aba4aefd300a876b2ebbaa3391
+          git -C "$root/external/spirv-headers" checkout --detach FETCH_HEAD
+          cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF -DSPIRV_TOOLS_BUILD_STATIC=ON
+          cmake --build "$build" --target SPIRV-Tools-opt -j 4
+          test -f "$build/source/opt/libSPIRV-Tools-opt.a"
+          test -f "$build/source/libSPIRV-Tools.a"
+          echo "SPIRV_OPT_ROOT=$root" >> "$GITHUB_ENV"
+          echo "SPIRV_OPT_BUILD=$build" >> "$GITHUB_ENV"
+      - name: Fetch D3D9 and Windows ABI headers
+        run: |
+          git clone --depth 1 https://github.com/misyltoad/dxvk-native.git "$RUNNER_TEMP/dxvk-native"
+          test -f "$RUNNER_TEMP/dxvk-native/include/native/directx/d3d9.h"
+          test -f "$RUNNER_TEMP/dxvk-native/include/native/windows/windows.h"
+      - name: Test and compile renderer
+        run: |
+          cd "$RUNNER_TEMP/v19"
+          make check-work
+          make -j4 android NDK="$ANDROID_HOME/ndk/28.2.13676358" ANDROID_API=26
+      - name: Package APK
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE_URL" ]]; then
+            echo "::error::APK packaging requires V16_BASE_APK_URL."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/v19"
+          if [[ "$BASE_URL" == https://drive.google.com/* || "$BASE_URL" == https://drive.usercontent.google.com/* ]]; then
+            python3 -m venv "$RUNNER_TEMP/gdown-env"
+            "$RUNNER_TEMP/gdown-env/bin/pip" -q install gdown==5.2.0
+            "$RUNNER_TEMP/gdown-env/bin/gdown" --quiet --fuzzy "$BASE_URL" -O base.apk
+          else
+            curl -fsSL --retry 3 "$BASE_URL" -o base.apk
+          fi
+          python3 -c 'import zipfile; assert zipfile.is_zipfile("base.apk"), "Download is not a valid APK ZIP"; z=zipfile.ZipFile("base.apk"); assert "AndroidManifest.xml" in z.namelist(), "Missing AndroidManifest.xml"'
+          export D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native"
+          git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
+          export SDL_INCLUDE="$RUNNER_TEMP/SDL2/include"
+          test -f "$SDL_INCLUDE/SDL_config_android.h"
+          export NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          bash build-v17-apk.sh base.apk "$RUNNER_TEMP/v19-unsigned.apk"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v19-unsigned.apk" "$RUNNER_TEMP/v19-aligned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/v19-test.jks" -storepass android -keypass android -alias v19test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V19 Test"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v19-test.jks" --ks-pass pass:android --key-pass pass:android --out "$GITHUB_WORKSPACE/output/Mafia2-V19-test.apk" "$RUNNER_TEMP/v19-aligned.apk"
+          "$bt/apksigner" verify --verbose "$GITHUB_WORKSPACE/output/Mafia2-V19-test.apk"
+          rm -f "$GITHUB_WORKSPACE/output/Mafia2-V19-test.apk.idsig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mafia2-V19-ARM64
+          path: output/
+          if-no-files-found: error
