@@ -1,4 +1,4 @@
-name: V26 MajorWork Native ARM64 Vulkan
+name: V27 ProfileDriven Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -11,6 +11,7 @@ on:
       - 'native-v24/**'
       - 'native-v25/**'
       - 'native-v26/**'
+      - 'native-v27/**'
 permissions:
   contents: read
 jobs:
@@ -351,6 +352,8 @@ jobs:
           python3 native-v25/precision.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v26/major.py
           python3 native-v26/major.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v27/profile.py
+          python3 native-v27/profile.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -464,6 +467,7 @@ jobs:
           python3 native-v23/efficiency.py host
           python3 native-v24/refine.py host
           python3 native-v25/precision.py host
+          python3 native-v27/profile.py host
           mkdir -p "$RUNNER_TEMP/v24-thinlto"
           python3 - <<'PY'
           from pathlib import Path
@@ -506,12 +510,12 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V26-MajorWork.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V26-MajorWork.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V27-ProfileDriven.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V27-ProfileDriven.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V26-MajorWork
+          name: Mafia2-V27-ProfileDriven
           path: |
             output/*.apk
             build/recomp/v21-reference-coverage.json
