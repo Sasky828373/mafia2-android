@@ -12,6 +12,7 @@ on:
       - 'native-v25/**'
       - 'native-v26/**'
       - 'native-v27/**'
+      - 'native-v27/**'
 permissions:
   contents: read
 jobs:
@@ -352,6 +353,8 @@ jobs:
           python3 native-v25/precision.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v26/major.py
           python3 native-v26/major.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v27/measured.py
+          python3 native-v27/measured.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v27/profile.py
           python3 native-v27/profile.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
@@ -467,6 +470,7 @@ jobs:
           python3 native-v23/efficiency.py host
           python3 native-v24/refine.py host
           python3 native-v25/precision.py host
+          python3 native-v27/measured.py host
           python3 native-v27/profile.py host
           mkdir -p "$RUNNER_TEMP/v24-thinlto"
           python3 - <<'PY'
