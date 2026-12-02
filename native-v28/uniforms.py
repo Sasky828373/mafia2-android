@@ -41,13 +41,25 @@ def renderer(root):
     edit(p,'''    std::array<UniformSnapshot, 1024> uniformSnapshots{};''','''    std::array<UniformSnapshot, 2048> uniformSnapshots{};''')
     edit(p,'''registers.blocks && registers.revision && code.floatBlocks && code.uniformBytes >= 128 &&''','''registers.blocks && registers.revision &&
         (code.floatBlocks || code.intRegisters || code.boolRegisters) && code.uniformBytes >= 16 &&''')
+    # Retain generation metadata for persistent same-frame cache hits.
+    # Ordinary V22 transient snapshots leave these fields at their defaults.
+    edit(p,'''    std::uint32_t shadowOffset = UINT32_MAX;
+};
+
+struct CachedUniformData''','''    std::uint32_t shadowOffset = UINT32_MAX;
+    std::uint32_t persistentSlot = UINT32_MAX;
+    std::uint64_t slotGeneration = 0;
+};
+
+struct CachedUniformData''')
     # A persistent slot is immutable throughout its recording epoch. Put
     # it in the same-frame snapshot index too, so interleaved draw streams
     # can find it without a second persistent-cache search.
     edit(p,'''            } else if (frame.uploads[candidate.page].buffer.hostCached) {
-                previous = static_cast<const std::uint8_t*>(frame.uploads[candidate.page].buffer.mapped);
+                previous = static_cast<const std::uint8_t*>(frame.uploads[candidate.page].buffer.mapped) + candidate.offset;
             }
-            if (previous && uniformsMatch(code, registers, previous)) {''','''            } else if (candidate.page == 0 && !frame.crossFrameUniformShadow.empty() &&
+            if (previous && uniformsMatch(code, registers, previous)) {''','''            } else if (candidate.persistentSlot != UINT32_MAX &&
+                       candidate.page == 0 && !frame.crossFrameUniformShadow.empty() &&
                        candidate.offset >= frame.uniformCacheBase &&
                        candidate.offset - frame.uniformCacheBase <= frame.crossFrameUniformShadow.size() &&
                        code.uniformBytes <= frame.crossFrameUniformShadow.size() -
@@ -57,15 +69,33 @@ def renderer(root):
                 previous = static_cast<const std::uint8_t*>(frame.uploads[candidate.page].buffer.mapped) + candidate.offset;
             }
             if (previous && uniformsMatch(code, registers, previous)) {''')
-    edit(p,'''                previous = frame.uniformSnapshotShadow.data() + candidate.shadowOffset;''','''                previous = frame.uniformSnapshotShadow.data() + candidate.shadowOffset;''')
+    edit(p,'''            const std::uint8_t* previous = nullptr;
+            if (candidate.shadowOffset != UINT32_MAX) {''','''            if (candidate.persistentSlot != UINT32_MAX) {
+                if (candidate.persistentSlot >= frame.crossFrameUniforms.size())
+                    continue;
+                const auto& slot = frame.crossFrameUniforms[candidate.persistentSlot];
+                if (slot.layout != &layout || slot.generation != candidate.slotGeneration ||
+                    slot.epoch != frame.uploadEpoch)
+                    continue;
+            }
+            const std::uint8_t* previous = nullptr;
+            if (candidate.shadowOffset != UINT32_MAX) {''')
+    edit(p,'''                result.offset = candidate.offset;
+                result.page = candidate.page;
+                return result;''','''                result.offset = candidate.offset;
+                result.page = candidate.page;
+                result.persistentSlot = candidate.persistentSlot;
+                result.slotGeneration = candidate.slotGeneration;
+                return result;''')
     edit(p,'''        if (reuseUniformData(layout, code, registers, fingerprint, result)) {
             if (counters.uniformBytesReused != reusedBytes)''','''        if (reuseUniformData(layout, code, registers, fingerprint, result)) {
-            if (!frame.crossFrameUniformShadow.empty() || frame.uploads[result.page].buffer.hostCached)
-                *cached = {&layout, frame.uploadEpoch, fingerprint, result.offset, result.page, UINT32_MAX};
+            if (cached && result.persistentSlot < frame.crossFrameUniforms.size() &&
+                (!frame.crossFrameUniformShadow.empty() || frame.uploads[result.page].buffer.hostCached))
+                *cached = {&layout, frame.uploadEpoch, fingerprint, result.offset, result.page,
+                           UINT32_MAX, result.persistentSlot, result.slotGeneration};
             if (counters.uniformBytesReused != reusedBytes)''')
-    # Shorten the cache's adaptive cooldown without turning it off:
-    # dynamic data can become reusable on the next frame as the scene changes.
-    edit(p,"layout.probeAfterFrame = counters.frames + 4;","layout.probeAfterFrame = counters.frames + 1;",2)
+    # Retain the proven adaptive cooldown for streaming layouts; repeatedly
+    # probing highly variable small uniforms can cost more CPU than packing.
     p=root/"bridge.cpp"
     edit(p,"Mafia2 Vulkan V27 MeasuredDispatch","Mafia2 Vulkan V28 UniformReuse",2)
     print("V28: content-addressed int/bool and small uniforms, immutable persistent snapshots, 2048 snapshot slots")
