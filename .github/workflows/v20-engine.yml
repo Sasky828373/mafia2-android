@@ -1,4 +1,4 @@
-name: V23 UltraEfficiency Native ARM64 Vulkan
+name: V24 SharedGeometry Correctness Native Vulkan
 on:
   workflow_dispatch:
   push:
@@ -8,6 +8,7 @@ on:
       - 'native-v20/**'
       - 'native-v22/**'
       - 'native-v23/**'
+      - 'native-v24/**'
 permissions:
   contents: read
 jobs:
@@ -261,12 +262,26 @@ jobs:
           python3 -m py_compile native-v23/efficiency.py
           python3 native-v23/efficiency.py tune
           cc="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          if [[ ! -x "$cc" ]]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"; fi
           tune=cortex-a76
-          if printf 'int f(int x){return x+1;}\n' | "$cc" -x c - -march=armv8.2-a+rcpc -mtune=oryon-1 -Werror -c -o "$RUNNER_TEMP/arm-tune.o"; then tune=oryon-1; fi
+          for candidate in oryon-1 oryon; do
+            if printf 'int f(int x){return x+1;}\n' | "$cc" -x c - -march=armv8.2-a+rcpc -mtune="$candidate" -Werror -c -o "$RUNNER_TEMP/arm-tune.o" > "$RUNNER_TEMP/tune-probe.log" 2>&1; then
+              tune="$candidate"
+              break
+            fi
+          done
+          if [[ "$tune" == cortex-a76 ]]; then
+            echo "Oryon-specific tuning unavailable in this pinned compiler; retain verified Cortex-A76 object cache."
+          fi
+          printf 'int f(int x){return x+1;}\n' | "$cc" -x c - -march=armv8.2-a+rcpc -mtune="$tune" -Werror -c -o "$RUNNER_TEMP/arm-tune.o"
           echo "tune=$tune" >> "$GITHUB_OUTPUT"
           echo "Selected CPU tuning: $tune (ISA unchanged, guest TSO unchanged)"
+      - name: Prepare alternative CPU tuning object cache
+        if: steps.arm-tune.outputs.tune != 'cortex-a76'
+        run: rm -rf build/android/arm64-v8a/gen build/android/arm64-v8a/genx
       - name: Restore tuned ARM64 engine objects
         id: tuned-objects
+        if: steps.arm-tune.outputs.tune != 'cortex-a76'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -274,7 +289,7 @@ jobs:
             build/android/arm64-v8a/genx
           key: v23-objects-ndk28.2-O2-thin-tso-${{ steps.arm-tune.outputs.tune }}-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
       - name: Recompile every engine and physics object for selected CPU
-        if: steps.tuned-objects.outputs.cache-hit != 'true'
+        if: steps.arm-tune.outputs.tune != 'cortex-a76' && steps.tuned-objects.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           rm -rf build/android/arm64-v8a/gen build/android/arm64-v8a/genx
@@ -300,7 +315,7 @@ jobs:
           done
           find build/android/arm64-v8a/gen build/android/arm64-v8a/genx -type f -exec touch {} +
       - name: Save private tuned engine objects
-        if: steps.tuned-objects.outputs.cache-hit != 'true' && github.event.repository.private == true
+        if: steps.arm-tune.outputs.tune != 'cortex-a76' && steps.tuned-objects.outputs.cache-hit != 'true' && github.event.repository.private == true
         uses: actions/cache/save@v4
         with:
           path: |
@@ -328,6 +343,8 @@ jobs:
           python3 -m py_compile native-v22/optimize.py
           python3 native-v22/optimize.py renderer "$RUNNER_TEMP/v19"
           python3 native-v23/efficiency.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v24/refine.py
+          python3 native-v24/refine.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -421,6 +438,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/ffmpeg-install
           key: v20-ffmpeg-n7.1.1-bink-ndk28.2-api26-arm64-v1
+      - name: Restore private incremental ThinLTO linker cache
+        id: lto-cache
+        if: github.event.repository.private == true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/v24-thinlto
+          key: v24-private-thinlto-ndk28.2-${{ steps.arm-tune.outputs.tune }}-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}-${{ github.sha }}
+          restore-keys: |
+            v24-private-thinlto-ndk28.2-${{ steps.arm-tune.outputs.tune }}-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}-
       - name: Link optimized ARM64 engine and physics
         run: |
           set -euo pipefail
@@ -428,6 +454,14 @@ jobs:
           python3 native-v21/complete.py host
           python3 native-v22/optimize.py host
           python3 native-v23/efficiency.py host
+          python3 native-v24/refine.py host
+          mkdir -p "$RUNNER_TEMP/v24-thinlto"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/native/Makefile")
+          with p.open("a") as out:
+              out.write("\nifeq ($(PLATFORM),android)\nifneq ($(THINLTO_CACHE),)\nLDFLAGS += -Wl,--thinlto-cache-dir=$(THINLTO_CACHE) -Wl,--thinlto-cache-policy=cache_size_bytes=1073741824\nendif\nendif\n")
+          PY
           # Suppress successful allocation spam; preserve allocation failures and crash diagnostics.
           python3 - <<'PY'
           from pathlib import Path
@@ -446,8 +480,14 @@ jobs:
           ) &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
-          make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" DXVK="$RUNNER_TEMP/dxvk-native" DEPS="$RUNNER_TEMP/host-deps" TURNIP="$RUNNER_TEMP/turnip" FFMPEG_ANDROID="$RUNNER_TEMP/ffmpeg-install" ARM_TUNE="${{ steps.arm-tune.outputs.tune }}" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' ../../build/android/arm64-v8a/libmain.so
+          make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" DXVK="$RUNNER_TEMP/dxvk-native" DEPS="$RUNNER_TEMP/host-deps" TURNIP="$RUNNER_TEMP/turnip" FFMPEG_ANDROID="$RUNNER_TEMP/ffmpeg-install" ARM_TUNE="${{ steps.arm-tune.outputs.tune }}" THINLTO_CACHE="$RUNNER_TEMP/v24-thinlto" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' ../../build/android/arm64-v8a/libmain.so
           test -s build/android/arm64-v8a/libmain.so
+      - name: Save private incremental ThinLTO linker cache
+        if: github.event.repository.private == true && steps.lto-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/v24-thinlto
+          key: ${{ steps.lto-cache.outputs.cache-primary-key }}
       - name: Check native ABI and package experimental APK
         run: |
           set -euo pipefail
@@ -457,12 +497,12 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V23-UltraEfficiency.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V23-UltraEfficiency.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V24-SharedGeometry.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V24-SharedGeometry.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V23-UltraEfficiency
+          name: Mafia2-V24-SharedGeometry
           path: |
             output/*.apk
             build/recomp/v21-reference-coverage.json
