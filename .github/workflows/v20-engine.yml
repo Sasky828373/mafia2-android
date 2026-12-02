@@ -11,9 +11,10 @@ permissions:
 jobs:
   engine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 240
     env:
       EXE_URL: ${{ secrets.MAFIA2_EXE_URL }}
+      PHYSX_URL: ${{ secrets.MAFIA2_PHYSX_URL }}
       BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
     steps:
       - uses: actions/checkout@v4
@@ -36,12 +37,29 @@ jobs:
           download "$EXE_URL" "$RUNNER_TEMP/game/pc/mafia2.exe"
           download "$BASE_URL" "$RUNNER_TEMP/base.apk"
           (cd "$RUNNER_TEMP/game" && sha256sum --check "$GITHUB_WORKSPACE/re/target.sha256")
-          python3 - <<'PY'
+          test -n "$PHYSX_URL" || { echo "::error::MAFIA2_PHYSX_URL is missing"; exit 1; }
+          download "$PHYSX_URL" "$RUNNER_TEMP/physx.zip"
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
           import zipfile, os
           with zipfile.ZipFile(os.environ["RUNNER_TEMP"] + "/base.apk") as z:
               for n in ("AndroidManifest.xml", "lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libm2d3d9.so", "lib/arm64-v8a/libSDL2.so"):
                   assert n in z.namelist(), n
-          print("Expected native Vulkan APK and matching game executable verified.")
+          from pathlib import Path
+          import pefile
+          root = Path(os.environ["RUNNER_TEMP"])
+          names = ["PhysXCore_283.dll","NxCooking_283.dll","apex_release.dll","apex_clothing.dll","apex_destructible.dll","apex_emitter.dll","apex_iofx.dll","apex_particles.dll"]
+          dest = root / "physx"
+          dest.mkdir(exist_ok=True)
+          with zipfile.ZipFile(root / "physx.zip") as z:
+              for name in names:
+                  matches = [i for i in z.infolist() if Path(i.filename).name.lower() == name.lower() and not i.is_dir()]
+                  assert len(matches) == 1, "Missing or duplicate DLL: " + name
+                  assert matches[0].file_size < 100*1024*1024, name
+                  data = z.read(matches[0])
+                  pe = pefile.PE(data=data, fast_load=True)
+                  assert pe.FILE_HEADER.Machine == 0x14c, "Not x86: " + name
+                  (dest / name).write_bytes(data)
+          print("All eight x86 physics modules found; exact binary compatibility still requires testing.")
           PY
       - uses: actions/setup-java@v4
         with:
@@ -73,7 +91,26 @@ jobs:
             grep -E 'functions in .* files|entries discovered|x87 exits:' "$RUNNER_TEMP/recomp-$pass.log" || true
           done
           test -s build/recomp/all/table.c
-      - name: Compile main engine objects for Android ARM64
+      - name: Regenerate PhysX and APEX
+        run: |
+          set -euo pipefail
+          modules=(physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles)
+          files=(PhysXCore_283.dll NxCooking_283.dll apex_release.dll apex_clothing.dll apex_destructible.dll apex_emitter.dll apex_iofx.dll apex_particles.dll)
+          bases=(0x10000000 0x10300000 0x10400000 0x10500000 0x10600000 0x10700000 0x10800000 0x10900000)
+          for i in "${!modules[@]}"; do
+            m="${modules[i]}"
+            dll="$RUNNER_TEMP/physx/${files[i]}"
+            mkdir -p "re/decomp/$m" "build/recomp/$m"
+            "$RUNNER_TEMP/ghidra_12.1.4_PUBLIC/support/analyzeHeadless" "$RUNNER_TEMP/ghidra-project" "V20-$m" -import "$dll" -scriptPath "$GITHUB_WORKSPACE/native-v20" -postScript ExportV20Functions.java "$GITHUB_WORKSPACE/re/decomp/$m/functions.csv" -analysisTimeoutPerFile 1800 -deleteProject > "$RUNNER_TEMP/ghidra-$m.log" 2>&1
+            export "MAFIA2RE_${m^^}=$dll"
+            export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits_$m.json"
+            sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' "tools/recomp/$m.py"
+            for pass in 1 2; do
+              "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/recomp.py --config "tools/recomp/$m.py" --functions all --split 400 --base "${bases[i]}" --out "build/recomp/$m" > "$RUNNER_TEMP/recomp-$m-$pass.log" 2>&1 || { echo "::error::Recompiler failed for $m"; exit 1; }
+            done
+            echo "Generated $m"
+          done
+      - name: Compile engine and physics objects for Android ARM64
         run: |
           set -euo pipefail
           targets=()
@@ -81,12 +118,17 @@ jobs:
             n="${f##*/}"
             targets+=("../../build/android/arm64-v8a/gen/${n%.c}.o")
           done
+          for f in build/recomp/{physxcore,nxcooking,apex_release,apex_clothing,apex_destructible,apex_emitter,apex_iofx,apex_particles}/*.c; do
+            test -f "$f"
+            targets+=("../../build/android/arm64-v8a/genx/${f#build/recomp/}")
+          done
+          targets=("${targets[@]/%.c/.o}")
           test "${#targets[@]}" -gt 1
           make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' "${targets[@]}" > "$RUNNER_TEMP/compile.log" 2>&1 || { echo "::error::Main ARM64 compilation failed"; tail -n 12 "$RUNNER_TEMP/compile.log"; exit 1; }
           echo "Compiled ${#targets[@]} main engine object files."
       - name: Report engine readiness (not an APK)
         run: |
-          echo "## Main engine preparation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Engine and physics preparation passed" >> "$GITHUB_STEP_SUMMARY"
           echo "EXE verified, functions regenerated and main engine ARM64 objects compiled." >> "$GITHUB_STEP_SUMMARY"
-          echo "No APK produced: matching PhysX/APEX modules and full host ABI integration are still required. Existing APK is unchanged." >> "$GITHUB_STEP_SUMMARY"
+          echo "No APK produced: full host ABI integration and linking are still required. Existing APK is unchanged." >> "$GITHUB_STEP_SUMMARY"
           echo "::notice::Main engine preparation only. No APK produced."
