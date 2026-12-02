@@ -57,13 +57,15 @@ jobs:
           if [[ "$BASE_URL" == https://drive.google.com/* || "$BASE_URL" == https://drive.usercontent.google.com/* ]]; then
             python3 -m venv "$RUNNER_TEMP/gdown-env"
             "$RUNNER_TEMP/gdown-env/bin/pip" -q install gdown==5.2.0
-            "$RUNNER_TEMP/gdown-env/bin/gdown" --fuzzy "$BASE_URL" -O base.apk
+            "$RUNNER_TEMP/gdown-env/bin/gdown" --quiet --fuzzy "$BASE_URL" -O base.apk
           else
             curl -fsSL --retry 3 "$BASE_URL" -o base.apk
           fi
           python3 -c 'import zipfile; assert zipfile.is_zipfile("base.apk"), "Download is not a valid APK ZIP"; z=zipfile.ZipFile("base.apk"); assert "AndroidManifest.xml" in z.namelist(), "Missing AndroidManifest.xml"'
           export D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native"
-          export SDL_INCLUDE=/usr/include/SDL2
+          git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
+          export SDL_INCLUDE="$RUNNER_TEMP/SDL2/include"
+          test -f "$SDL_INCLUDE/SDL_config_android.h"
           export NDK="$ANDROID_HOME/ndk/28.2.13676358"
           bash build-v17-apk.sh base.apk "$RUNNER_TEMP/v17-unsigned.apk"
           bt="$ANDROID_HOME/build-tools/35.0.0"
