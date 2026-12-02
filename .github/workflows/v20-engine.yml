@@ -1,4 +1,4 @@
-name: V20 Gameplay PackedTable Fix
+name: V21 Original Engine Coverage and Sustained120
 on:
   workflow_dispatch:
   push:
@@ -93,6 +93,7 @@ jobs:
           test "${{ github.event.repository.private }}" = true
           digest=$({ sha256sum "$RUNNER_TEMP/game/pc/mafia2.exe" "$RUNNER_TEMP"/physx/*.dll | awk '{print $1}'; git ls-tree HEAD third_party/x86recomp tools/recomp re src/native/Makefile native-v20/ExportV20Functions.java; } | sha256sum | cut -d' ' -f1)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "revision=$(sha256sum native-v21/complete.py | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore private generated engine and objects
         id: engine-cache
         uses: actions/cache/restore@v4
@@ -102,7 +103,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v5-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v6-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
       - name: Restore exact previous engine cache for incremental repair
         id: previous-engine-cache
         if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -113,7 +114,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v4-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v5-${{ steps.engine-key.outputs.digest }}
       - name: Verify restored engine cache
         if: steps.engine-cache.outputs.cache-hit == 'true' || steps.previous-engine-cache.outputs.cache-hit == 'true'
         run: |
@@ -128,7 +129,7 @@ jobs:
             grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
             grep -Fq "{0x00780106u, f_00780106}" build/recomp/all/table.c
             for va in 00e84ced 00e84cf2 00e8d861 00e8d721; do grep -Fq "{0x${va}u, f_${va}}" build/recomp/all/table.c; done
-            for m in all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles; do test -s "build/recomp/$m/indirect-coverage.json"; done
+            test -s build/recomp/v21-reference-coverage.json
           fi
           # Restored source/object timestamps must not trigger redundant make rebuilds.
           find build/recomp -type f -exec touch -t 202001010000 {} +
@@ -214,77 +215,16 @@ jobs:
             fi
             echo "Generated $m"
           done
-      - name: Audit and translate indirect entries in all nine images
+      - name: Reconcile all nine modules against original dispatch tables
         if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          export MAFIA2RE_EXE="$RUNNER_TEMP/game/pc/mafia2.exe"
-          modules=(all physxcore nxcooking apex_release apex_clothing apex_destructible apex_emitter apex_iofx apex_particles)
-          files=(mafia2.exe PhysXCore_283.dll NxCooking_283.dll apex_release.dll apex_clothing.dll apex_destructible.dll apex_emitter.dll apex_iofx.dll apex_particles.dll)
-          bases=(0x400000 0x10000000 0x10300000 0x10400000 0x10500000 0x10600000 0x10700000 0x10800000 0x10900000)
-          py="$RUNNER_TEMP/venv/bin/python"
-          # Apply exact source edits; preserve Python indentation.
-          "$py" - <<'PY'
-          from pathlib import Path
-          p=Path('native-v20/discover-indirect.py')
-          s=p.read_text()
-          def edit(old,new):
-              global s
-              assert s.count(old)==1, old[:100]
-              s=s.replace(old,new)
-          edit("    a = p.parse_args()", "    p.add_argument(\"--packed-only\", action=\"store_true\")\n    a = p.parse_args()")
-          edit("    for v in immediate:\n        add(v,\"decoded-address-operand\")", "    if not a.packed_only:\n        for v in immediate:\n            add(v,\"decoded-address-operand\")")
-          edit("        for alignment in (range(4) if is_exec else (0,)):", "        for alignment in (() if a.packed_only else (range(4) if is_exec else (0,))):")
-          edit("    # Relocation-backed absolute pointers are strong evidence in rebased DLLs.", "        # Packed records: inspect every byte alignment, including unaligned data.\n        if not is_exec:\n            for alignment in range(4):\n                n = (len(b)-alignment)//4\n                if n < 2:\n                    continue\n                run = []\n                def flush():\n                    if len(run) >= 3 or (len(run) == 2 and any(v in known or v in decoded for v in run)):\n                        for v in run:\n                            add(v, \"packed-pointer-run\")\n                for (v,) in struct.iter_unpack(\"<I\", memoryview(b)[alignment:alignment+4*n]):\n                    if in_code(v):\n                        run.append(v)\n                    else:\n                        flush()\n                        run = []\n                flush()\n                ptrs = {i*4+alignment:v for i,(v,) in enumerate(struct.iter_unpack(\"<I\", memoryview(b)[alignment:alignment+4*n])) if in_code(v)}\n                for off,v in ptrs.items():\n                    for stride in (8,12,16,20,24,28,32):\n                        w = ptrs.get(off+stride)\n                        x = ptrs.get(off+2*stride)\n                        if w is not None and x is not None and any(t in known or t in decoded for t in (v,w,x)):\n                            for t in (v,w,x):\n                                add(t, \"packed-record-stride\")\n    # Relocation-backed absolute pointers are strong evidence in rebased DLLs.")
-          edit("    recomp.rebase(a.base)", "    recomp.rebase(a.base)\n    recomp.NATIVE = (a.base != recomp.ORIG_BASE or recomp.NATIVE_ALWAYS)\n    if recomp.X87_EXITS_FILE and Path(recomp.X87_EXITS_FILE).exists():\n        recomp.X87_EXITS.update({int(k,16):v for k,v in json.loads(Path(recomp.X87_EXITS_FILE).read_text()).items()})")
-          compile(s, str(p), 'exec')
-          p.write_text(s)
-          PY
-          "$py" -m py_compile native-v20/discover-indirect.py
-          for i in "${!modules[@]}"; do
-            m="${modules[i]}"
-            cfg="tools/recomp/$m.py"
-            extra=()
-            if [[ "$m" == all ]]; then
-              cfg=tools/recomp/game.py
-              export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits.json"
-              extra=(--required 0x0077818d --required 0x00780106 --required 0x00e84ced --required 0x00e84cf2 --required 0x00e8d861 --required 0x00e8d721 --vtable 0x0193e858 --vtable 0x01ab109a)
-            else
-              export "MAFIA2RE_${m^^}=$RUNNER_TEMP/physx/${files[i]}"
-              export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits_$m.json"
-              if [[ "$m" == apex_release ]]; then extra=(--required 0x104308e0); fi
-            fi
-            sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' "$cfg"
-            if [[ "${{ steps.previous-engine-cache.outputs.cache-hit }}" == true ]]; then extra+=(--packed-only); fi
-            "$py" -I native-v20/discover-indirect.py --config "$cfg" --out "build/recomp/$m" --base "${bases[i]}" "${extra[@]}"
-            if "$py" -c 'import json,sys; sys.exit(not bool(json.load(open(sys.argv[1]))["accepted"]))' "build/recomp/$m/indirect-coverage.json"; then
-              for pass in 1 2; do
-                "$py" -I third_party/x86recomp/tools/recomp.py --config "$cfg" --functions all --split 400 --base "${bases[i]}" --out "build/recomp/$m" > "$RUNNER_TEMP/coverage-$m-$pass.log" 2>&1 || { echo "::error::Coverage translation failed for $m"; exit 1; }
-                grep -E 'functions in .* files|entries discovered|x87 exits:' "$RUNNER_TEMP/coverage-$m-$pass.log" || true
-              done
-            fi
-            "$py" - "$m" <<'PY'
-          import json, re, sys
-          from pathlib import Path
-          p=Path("build/recomp")/sys.argv[1]
-          report=json.loads((p/"indirect-coverage.json").read_text())
-          table=set(re.findall(r"\{0x([0-9a-f]{8})u, f_[0-9a-f]{8}\}",(p/"table.c").read_text()))
-          missing=set(report["accepted"])-table
-          assert not missing, f"{len(missing)} accepted entries absent from dispatch table"
-          print(f"{sys.argv[1]}: verified {len(report['accepted'])} additional dispatch entries")
-          PY
-          done
-          grep -Fq "{0x0077818du, f_0077818d}" build/recomp/all/table.c
-          grep -Fq "{0x00780106u, f_00780106}" build/recomp/all/table.c
-          grep -Fq "{0x104308e0u, f_104308e0}" build/recomp/apex_release/table.c
-          for va in 00e84ced 00e84cf2 00e8d861 00e8d721; do grep -Fq "{0x${va}u, f_${va}}" build/recomp/all/table.c; done
-          "$py" - <<'PY'
-          from pathlib import Path
-          import re
-          n=sum(len(re.findall(r"\{0x[0-9a-f]{8}u, f_[0-9a-f]{8}\}",p.read_text())) for p in Path("build/recomp").glob("*/table.c"))
-          assert n < 196608, f"Dispatch table load too high: {n}"
-          print(f"Verified total dispatch entries: {n}; hash capacity 262144")
-          PY
+          "$RUNNER_TEMP/venv/bin/python" -m py_compile native-v21/complete.py
+          "$RUNNER_TEMP/venv/bin/python" native-v21/complete.py engine "$RUNNER_TEMP/base.apk"
+      - name: Verify complete original dispatch coverage and remaining traps
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/venv/bin/python" native-v21/complete.py verify "$RUNNER_TEMP/base.apk"
       - name: Compile engine and physics objects for Android ARM64
         if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
@@ -311,7 +251,7 @@ jobs:
             build/recomp
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
-          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v5-${{ steps.engine-key.outputs.digest }}
+          key: v20-private-engine-ghidra12.1.4-ndk28.2-O2-thin-tso-v6-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -329,6 +269,7 @@ jobs:
           fi
           test -f "$RUNNER_TEMP/v19/build-v17-apk.sh"
           python3 native-v19/apply-v19.py "$RUNNER_TEMP/v19"
+          python3 native-v21/complete.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -426,6 +367,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 native-v20/optimize-host.py
+          python3 native-v21/complete.py host
           # Suppress successful allocation spam; preserve allocation failures and crash diagnostics.
           python3 - <<'PY'
           from pathlib import Path
@@ -455,11 +397,13 @@ jobs:
           mkdir -p output
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V20-GameplayFix.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V20-GameplayFix.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V21-Sustained120.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V21-Sustained120.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V20-GameplayFix
-          path: output/*.apk
+          name: Mafia2-V21-Sustained120
+          path: |
+            output/*.apk
+            build/recomp/v21-reference-coverage.json
           if-no-files-found: error
