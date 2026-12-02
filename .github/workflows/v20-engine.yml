@@ -1,0 +1,92 @@
+name: V20 Engine preparation and ARM64 compile
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/v20-final-aio]
+    paths:
+      - '.github/workflows/v20-engine.yml'
+      - 'native-v20/**'
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      EXE_URL: ${{ secrets.MAFIA2_EXE_URL }}
+      BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate private input files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$EXE_URL" || { echo "::error::MAFIA2_EXE_URL is missing"; exit 1; }
+          test -n "$BASE_URL" || { echo "::error::V16_BASE_APK_URL is missing"; exit 1; }
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install gdown==5.2.0 capstone==5.0.6 pefile==2024.8.26
+          download() {
+            if [[ "$1" == https://drive.google.com/* || "$1" == https://drive.usercontent.google.com/* ]]; then
+              "$RUNNER_TEMP/venv/bin/gdown" --quiet --fuzzy "$1" -O "$2"
+            else
+              curl -fsSL --retry 3 "$1" -o "$2"
+            fi
+          }
+          mkdir -p "$RUNNER_TEMP/game/pc"
+          download "$EXE_URL" "$RUNNER_TEMP/game/pc/mafia2.exe"
+          download "$BASE_URL" "$RUNNER_TEMP/base.apk"
+          (cd "$RUNNER_TEMP/game" && sha256sum --check "$GITHUB_WORKSPACE/re/target.sha256")
+          python3 - <<'PY'
+          import zipfile, os
+          with zipfile.ZipFile(os.environ["RUNNER_TEMP"] + "/base.apk") as z:
+              for n in ("AndroidManifest.xml", "lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libm2d3d9.so", "lib/arm64-v8a/libSDL2.so"):
+                  assert n in z.namelist(), n
+          print("Expected native Vulkan APK and matching game executable verified.")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install analysis tools
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip -o "$RUNNER_TEMP/ghidra.zip"
+          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+      - name: Analyze executable and export function list
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ghidra-project" re/decomp build/recomp/all
+          "$RUNNER_TEMP/ghidra_12.1.4_PUBLIC/support/analyzeHeadless" "$RUNNER_TEMP/ghidra-project" Mafia2V20 -import "$RUNNER_TEMP/game/pc/mafia2.exe" -scriptPath "$GITHUB_WORKSPACE/native-v20" -postScript ExportV20Functions.java "$GITHUB_WORKSPACE/re/decomp/functions.csv" -analysisTimeoutPerFile 1800 -deleteProject > "$RUNNER_TEMP/ghidra.log" 2>&1 || { echo "::error::Ghidra analysis failed"; exit 1; }
+          test -s re/decomp/functions.csv
+          wc -l re/decomp/functions.csv
+      - name: Regenerate optimized main engine C
+        run: |
+          set -euo pipefail
+          export MAFIA2RE_EXE="$RUNNER_TEMP/game/pc/mafia2.exe"
+          export X87_EXITS_FILE="$GITHUB_WORKSPACE/build/recomp/x87_exits.json"
+          # Optional function tracing costs instructions at every guest function entry.
+          # Preserve PRE_HOOKS, GATE_HOOKS, and all memory ordering settings.
+          sed -i 's/^TRACE_HOOKS = True$/TRACE_HOOKS = False/' tools/recomp/game.py
+          for pass in 1 2; do
+            "$RUNNER_TEMP/venv/bin/python" -I third_party/x86recomp/tools/recomp.py --functions all --split 400 --out build/recomp/all > "$RUNNER_TEMP/recomp-$pass.log" 2>&1 || { echo "::error::Main recompiler failed on pass $pass"; exit 1; }
+            grep -E 'functions in .* files|entries discovered|x87 exits:' "$RUNNER_TEMP/recomp-$pass.log" || true
+          done
+          test -s build/recomp/all/table.c
+      - name: Compile main engine objects for Android ARM64
+        run: |
+          set -euo pipefail
+          targets=()
+          for f in build/recomp/all/*.c; do
+            n="${f##*/}"
+            targets+=("../../build/android/arm64-v8a/gen/${n%.c}.o")
+          done
+          test "${#targets[@]}" -gt 1
+          make -C src/native -j2 PLATFORM=android ABI=arm64-v8a NDK="$ANDROID_HOME/ndk/28.2.13676358" RECOMP_OPT=-O2 RECOMP_EXTRA='-DRECOMP_TSO -flto=thin' "${targets[@]}" > "$RUNNER_TEMP/compile.log" 2>&1 || { echo "::error::Main ARM64 compilation failed"; tail -n 12 "$RUNNER_TEMP/compile.log"; exit 1; }
+          echo "Compiled ${#targets[@]} main engine object files."
+      - name: Report engine readiness (not an APK)
+        run: |
+          echo "## Main engine preparation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "EXE verified, functions regenerated and main engine ARM64 objects compiled." >> "$GITHUB_STEP_SUMMARY"
+          echo "No APK produced: matching PhysX/APEX modules and full host ABI integration are still required. Existing APK is unchanged." >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Main engine preparation only. No APK produced."
