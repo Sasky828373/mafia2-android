@@ -33,8 +33,10 @@ int main() {
     cache.find(1,sizeof(data))[9]=77;
     assert(cache.find(1,sizeof(data))[9]==77);
     cache.remember(17,data,sizeof(data));
-    assert(!cache.find(1,sizeof(data)));
+    assert(cache.find(1,sizeof(data))[9]==77);
     assert(cache.find(17,sizeof(data))[9]==0);
+    cache.remember(9,data,sizeof(data));
+    assert(!cache.find(1,sizeof(data)));
     cache.forget(1);
     assert(cache.find(17,sizeof(data)));
     cache.forget(17);
