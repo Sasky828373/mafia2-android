@@ -14,6 +14,7 @@ def decoder(p):
     edit(p,"#include <cstring>","#include <cstring>\n#include \"v62_match.hpp\"")
     edit(p,'''    if (distance == 2 || distance == 4 || distance == 8) {''',
          '''    if (m2v62::repeat32(out,distance,length)) return;
+    if (m2v62::repeat48(out,distance,length)) return;
     if (distance == 2 || distance == 4 || distance == 8) {''')
 def renderer(root):
     decoder(root/"tests/v35_inflate.hpp")
