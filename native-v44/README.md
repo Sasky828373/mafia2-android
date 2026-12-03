@@ -1,0 +1,5 @@
+# V44 NativeVector
+
+Adds 24 remaining packed integer helpers with explicit AArch64 NEON paths: saturating pack, interleave low/high, even-lane unsigned multiply, logical/arithmetic shifts, whole-register byte shifts, movemask and word shuffle. V43's 37 operations are retained. The guest ABI, rounding rules, memory ordering and graphics settings remain unchanged. The native implementation handles supported widths exactly; other widths retain the existing fallback. The 64-bit PMULUDQ form and 8-byte whole-register shift use the existing scalar path.
+
+The tests compare 2448000 operations against the original helper implementations across host and AArch64 QEMU, covering signed limits, aliasing, unaligned buffers, guard bytes, byte shifts and counts beyond register width. The original C helper for 8-byte QDQ has no defined result, so only its actual 16-byte instruction form is tested. No actual device performance improvement claimed. V39–V43 are retained. Full native source replacement of the game/PhysX and D3D9 shader translation remain outside this change.
