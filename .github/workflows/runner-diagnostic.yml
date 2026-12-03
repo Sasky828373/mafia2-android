@@ -1,0 +1,19 @@
+name: Runner diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [performance/v20-final-aio]
+    paths:
+      - '.github/workflows/runner-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  runner-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner started
+        run: |
+          echo "Runner started successfully"
+          uname -m
+          c++ --version
