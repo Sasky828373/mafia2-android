@@ -33,8 +33,20 @@ def host(root):
                     __atomic_store_n(&hot_secondary[si], entry, __ATOMIC_RELAXED);
                     hot[hi] = entry;
                 }"""
-    if s.count(old)!=1:raise RuntimeError("V83 compact cache fill anchor")
-    p.write_text(s.replace(old,new))
+    # V38 can leave the V29 compact hit using the original atomic store.
+    # Restrict the replacement to the compact hash block, not the fallback.
+    begin=s.index(compact)
+    end=s.index("                return fn;",begin)
+    block=s[begin:end]
+    atomic_old="""                if (off == intptr_t(int32_t(off)))
+                    __atomic_store_n(&hot[hi], (uint64_t(target) << 32) | uint32_t(int32_t(off)), __ATOMIC_RELAXED);"""
+    if block.count(old)==1:
+        block=block.replace(old,new)
+    elif block.count(atomic_old)==1:
+        block=block.replace(atomic_old,new)
+    else:
+        raise RuntimeError("V83 compact cache fill anchor: "+repr(block))
+    p.write_text(s[:begin]+block+s[end:])
     print("V83 host: restore exact second-level dispatch before compact hash walk")
 def renderer(root):
     p=root/"include/m2vk.hpp"
