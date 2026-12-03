@@ -15,10 +15,14 @@ public:
             for(unsigned i=0;i<2;++i)if(entries[i].value && entries[i].key==key){next=i^1u;return entries[i].value;}
             return nullptr;
         }
-        void remember(const Key& key,Value* value) {
-            if(find(key))return;
+        // Call only after a failed find on this bucket, with no intervening
+        // mutation. Avoid the redundant full-key lookup on map fallback.
+        void rememberMissing(const Key& key,Value* value) {
             const unsigned i=!entries[0].value?0u:!entries[1].value?1u:next;
             entries[i]={key,value};next=i^1u;
+        }
+        void remember(const Key& key,Value* value) {
+            if(!find(key))rememberMissing(key,value);
         }
         void forget(const Key& key) {
             for(auto& e:entries)if(e.value&&e.key==key)e.value=nullptr;
