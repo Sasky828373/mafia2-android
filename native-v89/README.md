@@ -1,0 +1,9 @@
+# V89 DepthBandwidth
+
+Target selection: user's older V36 startup log (2026-12-03 12:26:20), interval ending frame 4448: 103.6 FPS, 4.26 ms sampled GPU mean, 1163.6 KiB geometry and 1066.3 KiB uniforms per frame, 26.1 depth passes/frame, 0 KiB texture updates/frame. Not a current V88 baseline.
+
+Actual change: admit 256–4095-byte geometry shadows on non-host-cached buffers into the existing exact comparison path, with a 4 MiB sub-budget within the existing 32 MiB total. Existing >=4096-byte admission and lifetime checks remain. No extra total payload budget. Android default enabled; reference marker mafia2-vulkan-v89-reference-small-geometry.enable disables new admission. Graphics reference also disables it. More small allocations and CPU comparisons can be a regression when buffers change frequently.
+
+Isolated GPU experiments: enable existing specialized depth vertex variants using mafia2-vulkan-v89-depth-vertex.enable, or the existing read-only depth layout path with mafia2-vulkan-v89-readonly-depth.enable. Both off by default, both disabled in graphics reference mode; existing writable-depth override honored. These are separate A/B switches, not new shader algorithms or a claim that the older graphics issues are solved. Existing renderpass/vertex selection logic remains unchanged. Do not enable both simultaneously until each passes individual scene/image comparisons. No resolution, quality or FPS changes.
+
+Local actual test: g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie; 100000 admission cases and budget/overflow boundaries passed. This checks only admission policy, not renderer integration or GPU performance. Full renderer source is private CI input. GitHub Actions quota exhausted, CI deliberately skipped. Target of 10% relative GPU busy reduction remains unverified; compare equivalent scene/FPS/temperature and GPU clock, not different menus or capped frame rates.
