@@ -1,4 +1,4 @@
-name: V48 NativeWork Native ARM64 Vulkan
+name: V49 GraphicsDebug Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -33,6 +33,7 @@ on:
       - 'native-v46/**'
       - 'native-v47/**'
       - 'native-v48/**'
+      - 'native-v49/**'
 permissions:
   contents: read
 jobs:
@@ -404,6 +405,7 @@ jobs:
           python3 native-v46/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v47/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v48/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v49/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -593,6 +595,7 @@ jobs:
           python3 native-v44/apply.py host .
           python3 native-v45/apply.py host .
           python3 native-v46/apply.py host .
+          python3 native-v49/apply.py host .
           mkdir -p "$RUNNER_TEMP/v24-thinlto"
           python3 - <<'PY'
           from pathlib import Path
@@ -630,20 +633,28 @@ jobs:
         run: |
           set -euo pipefail
           export NDK="$ANDROID_HOME/ndk/28.2.13676358"
-          python3 native-v20/package-engine.py "$RUNNER_TEMP/renderer-unsigned.apk" build/android/arm64-v8a/libmain.so "$RUNNER_TEMP/v20-unsigned.apk"
+          python3 native-v20/package-engine.py "$RUNNER_TEMP/renderer-unsigned.apk" build/android/arm64-v8a/libmain.so "$RUNNER_TEMP/v20-engine-unsigned.apk"
+          curl -fsSL --retry 3 https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/vulkan-sdk-1.4.363.1/android-binaries-1.4.363.1.zip -o "$RUNNER_TEMP/v49-layers.zip"
+          echo "2c17b00a95b18fd63244b27332ef86f45c9269769f798a6261ce80b869c41af4  $RUNNER_TEMP/v49-layers.zip" | sha256sum -c -
+          python3 native-v49/package_debug.py "$RUNNER_TEMP/v20-engine-unsigned.apk" "$RUNNER_TEMP/v49-layers.zip" "$RUNNER_TEMP/v20-unsigned.apk"
+          mkdir -p output
+          cp native-v49/GraphicsDebug.sh output/
+          cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V48-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V49-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V48-NativeWork.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V48-NativeWork.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V49-GraphicsDebug.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V49-GraphicsDebug.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V48-NativeWork
+          name: Mafia2-V49-GraphicsDebug
           path: |
             output/*.apk
-            output/V48-engine-symbols.txt
+            output/GraphicsDebug.sh
+            output/GraphicsDebug.md
+            output/V49-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error

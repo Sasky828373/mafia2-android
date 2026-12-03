@@ -11,13 +11,13 @@ def edit(path,old,new,n=1):
 def renderer(root):
     p=root/"include/m2vk.hpp"
     edit(p,"    bool strictEarlyReadDepth = false;",
-         "    bool strictEarlyReadDepth = false;\n    bool exactRepeatedClears = false;")
+         "    bool strictEarlyReadDepth = false;\n    bool exactRepeatedClears = true;")
     p=root/"src/renderer.cpp"
     # This is independent of adjacent-draw merging, which remains disabled.
     # The existing lastClear state is reset at pass begin and after real
     # draws, and records the exact rectangle and all three aspect values.
-    edit(p,'''    if (vk.options.batchAdjacentIndexedDraws && (prior.aspects & aspects) == aspects &&''',
-         '''    if ((vk.options.exactRepeatedClears || vk.options.batchAdjacentIndexedDraws) &&
+    edit(p,'''    if ((prior.aspects & aspects) == aspects &&''',
+         '''    if (vk.options.exactRepeatedClears &&
         (prior.aspects & aspects) == aspects &&''')
     # The V39 narrow gate is unchanged: no depth writes, query, stencil,
     # blend, alpha discard, coverage output or shader depth replacement.
