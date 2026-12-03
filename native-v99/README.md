@@ -1,0 +1,9 @@
+# V99 NativeEngineCPU
+
+CPU-only changes. V40 already processes four culling planes with NEON and V41 extends native x87 comparisons across the physics/APEX modules. V99 extends the existing V40 comparison helper to the remaining generated main-game chunks that actually call X87CompareStatus/Flags/FlagsL. No physics solver or FP precision change; no new approximation. The number of affected generated chunks is reported at build time, not known yet.
+
+For the boolean-only box/frustum test (Native_016522a0), an optional early rejection after a four-plane group prevents further comparisons once the return value is known to be false. The crossing-mask function is untouched. Existing V40 arithmetic is reused, including ordered NaN comparisons. Enable with cpu_early_cull=1 in mafia2re.ini; default off pending ARM64 integration/differential tests. Shorter culls retain V40. Early return may change floating-point exception flags and memory access patterns, and inside-heavy scenes may be slower because of extra reductions. No visibility decision is intentionally changed.
+
+Executed locally on x86-64: g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie: 100000 randomized predicate cases including NaNs and signed zero. Synthetic rejected 32-plane predicate: 4/32 plane evaluations. This checks control-flow/return-value equivalence given plane results, not the NEON implementation or real game performance. ARM64 and complete renderer/host integration remain pending. No changes to graphics, shadows, resolution, simulation quality or FPS limit. CI skipped per quota.
+
+Research: existing V40/V41 code and source comment in src/native/m2_cull.h reporting a historical ~8% CPU-time culling hotspot. This historical figure is not a current measurement. See V98 research register for Arm SIMD, compiler, profiling and native recompilation references.
