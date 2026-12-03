@@ -70,8 +70,9 @@ void verifyV58Blend(const m2vk::VertexLayout& layout,bool validation) {
         require(renderer.stats().earlyBlendedDepthDraws==selected,"V58 depth write guard");
         renderer.endPass();
         renderer.finishFrame(true);
-        require(!query->pending && query->samples==256,"V58 query coverage mismatch");
+        // readPixels waits for the submitted frame and collects its query pool.
         const auto pixels=renderer.readPixels();
+        require(!query->pending && query->samples==256,"V58 query coverage mismatch");
         require(pixels.size()==16*16*4,"V58 image size");
         return pixels;
     };

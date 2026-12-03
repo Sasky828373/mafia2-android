@@ -72,8 +72,8 @@ void verifyV59WriteDepth(const m2vk::VertexLayout& layout,bool validation) {
         require(renderer.stats().earlyOpaqueWriteDraws==selected,"V59 replacing depth guard");
         renderer.endPass();
         renderer.finishFrame(true);
-        require(!query->pending&&query->samples==0,"V59 hidden geometry query");
         const auto image=renderer.readPixels();
+        require(!query->pending&&query->samples==0,"V59 hidden geometry query");
         require(image.size()==16*16*4,"V59 readback size");
         for(std::size_t p=0;p<image.size();p+=4) {
             const bool right=p/4%16>=8;
