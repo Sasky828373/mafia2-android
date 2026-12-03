@@ -1,0 +1,3 @@
+# V78 ReverseScan
+
+Replace only lastChangedUnit with a bounded backwards exponentially growing sequence of disjoint comparisons. Refine only the failing block. Verified suffix bytes are not rescanned, and the first changed unit search remains unchanged. This may reduce CPU comparison work when changes are near the right edge, but fully unchanged ranges can require more memcmp calls. No changes to upload rectangles, image data, GPU synchronization, settings or FPS limits. Local x86-64 g++ -O2 -Wall -Wextra -Werror -fsanitize=address,undefined test.cpp: 100000 exact randomized suffix searches passed, including arbitrary bounds and empty ranges. CI additionally runs ARM64 QEMU and all previous tests; actual Adreno/game performance is not measured.
