@@ -7,3 +7,5 @@ Normal native indirect import calls now reuse the validated arena offset instead
 Actual local x86-64 execution: g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie: 100000 randomized import range decisions, 100000 deadline states, 100000 repeated expired trace checks, and a simulated concurrent deadline rearm passed. Once the expired deadline was cleared, the repeated checks needed zero additional clock calls. These are isolated helper tests, not game benchmarks. Full cumulative host/renderer integration and ARM64 build are not yet tested. CI deliberately skipped per quota. No measured total CPU reduction.
 
 Build retry requested: trigger cumulative V104 ARM64 workflow on the performance branch.
+
+Retry cumulative build after billing update.
