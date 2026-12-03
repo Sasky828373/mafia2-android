@@ -1,4 +1,4 @@
-name: V81 HotRegions Native ARM64 Vulkan
+name: V82 EdgeProbe Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -66,6 +66,7 @@ on:
       - 'native-v79/**'
       - 'native-v80/**'
       - 'native-v81/**'
+      - 'native-v82/**'
 permissions:
   contents: read
 jobs:
@@ -79,11 +80,11 @@ jobs:
       BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Early C++ regression preflight (V78-V81)
+      - name: Early C++ regression preflight (V78-V82)
         shell: bash
         run: |
           set -euo pipefail
-          for v in 78 79 80 81; do
+          for v in 78 79 80 81 82; do
             echo "::group::V${v} host regression"
             c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "native-v${v}/test.cpp" -o "$RUNNER_TEMP/v${v}-preflight"
             "$RUNNER_TEMP/v${v}-preflight"
@@ -480,6 +481,7 @@ jobs:
           python3 native-v79/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v80/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v81/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v82/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -646,6 +648,8 @@ jobs:
           qemu-aarch64 "$RUNNER_TEMP/v80-arm-test"
           aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror native-v81/test.cpp -o "$RUNNER_TEMP/v81-arm-test"
           qemu-aarch64 "$RUNNER_TEMP/v81-arm-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror native-v82/test.cpp -o "$RUNNER_TEMP/v82-arm-test"
+          qemu-aarch64 "$RUNNER_TEMP/v82-arm-test"
           cd "$RUNNER_TEMP/v19"
           env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke build/host/bridge-test \
             D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native" LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
@@ -821,21 +825,21 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V81-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V82-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V81-HotRegions.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V81-HotRegions.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V82-EdgeProbe.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V82-EdgeProbe.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V81-HotRegions
+          name: Mafia2-V82-EdgeProbe
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V81-engine-symbols.txt
+            output/V82-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
