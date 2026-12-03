@@ -1,4 +1,4 @@
-name: V63 CullWork Native ARM64 Vulkan
+name: V64 CubeShadow Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -48,6 +48,7 @@ on:
       - 'native-v61/**'
       - 'native-v62/**'
       - 'native-v63/**'
+      - 'native-v64/**'
 permissions:
   contents: read
 jobs:
@@ -434,6 +435,7 @@ jobs:
           python3 native-v61/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v62/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v63/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v64/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -727,21 +729,21 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V63-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V64-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V63-CullWork.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V63-CullWork.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V64-CubeShadow.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V64-CubeShadow.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V63-CullWork
+          name: Mafia2-V64-CubeShadow
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V63-engine-symbols.txt
+            output/V64-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
