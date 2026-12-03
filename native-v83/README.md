@@ -1,0 +1,7 @@
+# V83 NativeWork
+
+CPU: V29's compact dispatch path precedes the V21 secondary-cache lookup and returns without filling it. Move the existing exact secondary lookup before the compact walk and populate it on compact hits. Preserve target validation, offset checks, atomic shared secondary access, thread-local primary and fallback table. No additional cache memory. Full generated runtime is private CI input; integration and real hit-rate are unverified.
+
+GPU/CPU bandwidth: opt-in extension of existing sparse geometry path to 1-16 MiB ranges on already host-cached memory or CPU shadow. Eight sample comparisons select work only; exact 16 KiB comparisons reject unchanged chunks; existing changedGeometryBlocks emits dirty subranges. Original resource lifetimes, uploads, barriers, and graphics settings remain unchanged. Dense ranges retain original route. CPU scan can cost more on some workloads. Enable with mafia2-vulkan-v83-large-geometry.enable. Default off pending device checks.
+
+Local x86-64 g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie: 4096 randomized reconstruction cases passed with a 256-byte reference leaf scanner. Synthetic 4 MiB buffer with two changed bytes emitted 512 bytes and called the leaf twice. This is not a game benchmark or production scanner integration test. Full APK/ARM64/Vulkan tests deferred due to Actions quota; CI skipped intentionally.
