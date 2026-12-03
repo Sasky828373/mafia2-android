@@ -80,9 +80,15 @@ def renderer(root):
         // only already-uploaded, clean, small mips. DISCARD/NOOVERWRITE
         // retain the original behavior. Compare the entire mip, even for
         // a rectangular lock, so writes beyond the requested rect count.
+#if defined(__ANDROID__)
         static const bool reference =
             gameMarker("mafia2-gfx-reference.enable") ||
             gameMarker("mafia2-vulkan-v53-reference-textures.enable");
+#else
+        // gameMarker is Android-specific. Host pixel regression must
+        // exercise the optimized path, without requiring Android helpers.
+        constexpr bool reference = false;
+#endif
         if (!reference && handle && !dirty && !read &&
             !(flags & (D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE))) {
             const auto end = sub+1 < offsets.size() ? offsets[sub+1] : data.size();
