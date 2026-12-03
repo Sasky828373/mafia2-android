@@ -1,0 +1,7 @@
+# V40 NativeMath
+
+V37 symbol table and shipped ARM64 disassembly identify f_101180f0 (PhysX), 38 samples in the short V37 profile; V35 longer captures also identify it. The generated routine uses repeated FCMP/branches to reconstruct x87 flags and precision conversions. This patch changes the compare path only: one native FCMP, correct unordered/equal/less status and flags. No change to precision control, x86 memory ordering, rounding or physics results. It applies to selected generated chunks in the actual game and PhysX build; other code remains statically recompiled.
+
+The already native frustum box routines now have an explicit AArch64 NEON four-plane path, with scalar tails, exact ordered tests and the original addition tree. No geometry, shadows or visibility are removed. A native host and AArch64 QEMU differential test compares 200064 floating point conditions and 100000 culling cases including NaNs, signed zero, infinity, subnormal and mask variations. Existing CI Vulkan/bridge regressions remain mandatory.
+
+V39 streaming, V38 render changes, the current driver, quality and thermal policy are retained. The renderer is still a native Vulkan implementation of the game's D3D9 interface, not a fully rewritten game renderer. Shader translation and remaining guest logic remain. No claims of a completely native source rewrite, an optimal upper bound or a device FPS improvement.
