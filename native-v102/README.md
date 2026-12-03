@@ -1,0 +1,7 @@
+# V102 JobSystemCPU
+
+CPU-only improvements to the native compatibility layer. V32 already caches immutable guest critical-section address to permanent recursive-mutex mappings. V102 replaces the direct-mapped 128-entry front cache with 128 two-way sets and a mixed address hash, keeping the existing per-thread map and global resolver on misses. Exact tags and recursive mutex operations remain intact. Extra front-cache footprint: approximately 2 KiB/thread on ARM64. Benefit depends on collision rates; hit cost/cache footprint may also increase. No spin-count, locking semantics or scheduling changes.
+
+For a single-object WaitKernel registration, remove the waiter directly when it is already last in the object's waiter vector. For multi-object waits or other positions, retain the original removal and order. The original implementation has one active waiter per host thread. This is a narrow optimization, not a rewrite of the job scheduler.
+
+Actually executed locally: g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie -pthread: 100000 exact lock lookups with recursive lock/unlock, 100000 alternating same-set requests (2 resolver calls), and 100000 randomized unique waiter removal comparisons passed. Synthetic helper tests, not a complete host build or Android benchmark. Previous patches and graphics settings retained. CI intentionally skipped per user request; no measured CPU or GPU utilization reduction.
