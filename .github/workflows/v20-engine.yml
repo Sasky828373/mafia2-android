@@ -435,6 +435,10 @@ jobs:
           icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
           test -n "$icd"
           export VK_DRIVER_FILES="$icd"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -Ivendor/mojoshader -Ibuild/host \
+            "$GITHUB_WORKSPACE/native-v36/shader_lifetime_test.cpp" build/host/mojo/mojoshader.o \
+            build/host/mojo/mojoshader_common.o build/host/mojo/profiles/*.o -o "$RUNNER_TEMP/v36-shader-lifetime"
+          "$RUNNER_TEMP/v36-shader-lifetime"
           M2VK_VALIDATION=1 build/host/smoke
           MAFIA2RE_VULKAN_VALIDATION=1 build/host/bridge-test
       - name: Test and compile renderer

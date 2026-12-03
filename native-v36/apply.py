@@ -13,9 +13,12 @@ def main():
     parser.add_argument("source", type=Path)
     args = parser.parse_args()
     directory = Path(__file__).resolve().parent
-    patch = directory / f"{args.component}.patch"
-    subprocess.run(["git", "apply", "--check", str(patch)], cwd=args.source, check=True)
-    subprocess.run(["git", "apply", str(patch)], cwd=args.source, check=True)
+    patches = [directory / f"{args.component}.patch"]
+    if args.component == "renderer":
+        patches.append(directory / "shader-lifetime.patch")
+    for patch in patches:
+        subprocess.run(["git", "apply", "--check", str(patch)], cwd=args.source, check=True)
+        subprocess.run(["git", "apply", str(patch)], cwd=args.source, check=True)
     if args.component == "renderer":
         for name in ("query_progress.hpp", "uniform_delta.hpp"):
             shutil.copyfile(directory / name, args.source / "src" / f"v36_{name}")

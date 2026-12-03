@@ -1,0 +1,240 @@
+--- a/vendor/mojoshader/mojoshader_internal.h
++++ b/vendor/mojoshader/mojoshader_internal.h
+@@ -614,6 +614,19 @@
+     int32 location;
+ } SpirvPatchEntry;
+
++typedef struct SpirvAttribFixup
++{
++    uint32 type_offset;
++    uint32 opcode_offset;
++} SpirvAttribFixup;
++
++typedef struct SpirvAttribFixups
++{
++    uint32 count;
++    uint32 capacity;
++    SpirvAttribFixup *entries;
++} SpirvAttribFixups;
++
+ typedef struct SpirvPatchTable
+ {
+     // Patches for uniforms
+@@ -643,17 +656,18 @@
+     uint32 tid_ivec4_p;
+     uint32 tid_uvec4_p;
+     uint32 attrib_type_offsets[MOJOSHADER_USAGE_TOTAL][16];
+-    struct
+-    {
+-        uint32 num_loads;
+-        uint32 *load_types;
+-        uint32 *load_opcodes;
+-    } attrib_type_load_offsets[MOJOSHADER_USAGE_TOTAL][16];
++    SpirvAttribFixups attrib_type_load_offsets[MOJOSHADER_USAGE_TOTAL][16];
+
+     // Patches for linking vertex output/pixel input
+     uint32 attrib_offsets[MOJOSHADER_USAGE_TOTAL][16];
+     uint32 output_offsets[16];
+ } SpirvPatchTable;
++
++static inline void read_spirv_patch_table(SpirvPatchTable *table, const MOJOSHADER_parseData *shader)
++{
++    // SPIR-V has 4-byte alignment. The appended table includes native pointers.
++    memcpy(table, shader->output + (shader->output_len - sizeof(*table)), sizeof(*table));
++}
+
+ void MOJOSHADER_spirv_link_attributes(const MOJOSHADER_parseData *vertex,
+                                       const MOJOSHADER_parseData *pixel,
+--- a/vendor/mojoshader/mojoshader.c
++++ b/vendor/mojoshader/mojoshader.c
+@@ -3069,12 +3069,30 @@
+ } // free_symbols
+
+
++#if SUPPORT_PROFILE_SPIRV
++static void free_spirv_fixups(const SpirvPatchTable *table, MOJOSHADER_free f, void *data)
++{
++    for (size_t usage = 0; usage < MOJOSHADER_USAGE_TOTAL; ++usage)
++    {
++        for (size_t index = 0; index < 16; ++index)
++        {
++            SpirvAttribFixup *entries = table->attrib_type_load_offsets[usage][index].entries;
++            if (entries)
++                f(entries, data);
++        }
++    }
++}
++#endif
++
+ static void destroy_context(Context *ctx)
+ {
+     if (ctx != NULL)
+     {
+         MOJOSHADER_free f = ((ctx->free != NULL) ? ctx->free : MOJOSHADER_internal_free);
+         void *d = ctx->malloc_data;
++#if SUPPORT_PROFILE_SPIRV
++        free_spirv_fixups(&ctx->spirv.patch_table, f, d);
++#endif
+         buffer_destroy(ctx->preflight);
+         buffer_destroy(ctx->globals);
+         buffer_destroy(ctx->inputs);
+@@ -3528,9 +3546,13 @@
+          || strcmp(retval->profile, MOJOSHADER_PROFILE_GLSPIRV) == 0)
+         {
+             size_t i, max;
+-            int binary_size = retval->output_len - sizeof(SpirvPatchTable);
+             uint32 *binary = (uint32 *) retval->output;
+-            SpirvPatchTable *table = (SpirvPatchTable *) &retval->output[binary_size];
++            SpirvPatchTable aligned_table;
++            const SpirvPatchTable *table = &aligned_table;
++            read_spirv_patch_table(&aligned_table, retval);
++            // The output's appended table now owns the fixup allocations.
++            memset(ctx->spirv.patch_table.attrib_type_load_offsets, 0,
++                   sizeof(ctx->spirv.patch_table.attrib_type_load_offsets));
+
+             if (table->vpflip.offset)      binary[table->vpflip.offset]      = table->vpflip.location;
+             if (table->array_vec4.offset)  binary[table->array_vec4.offset]  = table->array_vec4.location;
+@@ -3901,6 +3923,16 @@
+
+     // we don't f(data->profile), because that's internal static data.
+
++#if SUPPORT_PROFILE_SPIRV
++    if (data->profile && data->output && data->output_len >= (int) sizeof(SpirvPatchTable) &&
++        (strcmp(data->profile, MOJOSHADER_PROFILE_SPIRV) == 0 ||
++         strcmp(data->profile, MOJOSHADER_PROFILE_GLSPIRV) == 0))
++    {
++        SpirvPatchTable table;
++        read_spirv_patch_table(&table, data);
++        free_spirv_fixups(&table, f, d);
++    }
++#endif
+     f((void *) data->mainfn, d);
+     f((void *) data->output, d);
+     f((void *) data->constants, d);
+@@ -4030,8 +4062,9 @@
+     // BYTE4  - 5
+     // SHORT2 - 6
+     // SHORT4 - 7
+-    int vDataLen = vertex_spirv->output_len - sizeof(SpirvPatchTable);
+-    SpirvPatchTable *vTable = (SpirvPatchTable *) &vertex_spirv->output[vDataLen];
++    SpirvPatchTable aligned_table;
++    const SpirvPatchTable *vTable = &aligned_table;
++    read_spirv_patch_table(&aligned_table, vertex_spirv);
+
+     for (int i = 0; i < vertexAttributeCount; i += 1)
+     {
+@@ -4057,11 +4090,11 @@
+         if (typeDeclOffset > 0) // Vertex attribs passed may not exist in the vertex shader
+         {
+             ((uint32*)vertex_spirv->output)[typeDeclOffset] = typeDecl;
+-            for (uint32 j = 0; j < vTable->attrib_type_load_offsets[element->usage][element->usageIndex].num_loads; j += 1)
++            const SpirvAttribFixups *fixups = &vTable->attrib_type_load_offsets[element->usage][element->usageIndex];
++            for (uint32 j = 0; j < fixups->count; j += 1)
+             {
+-
+-                uint32 typeLoadOffset = vTable->attrib_type_load_offsets[element->usage][element->usageIndex].load_types[j];
+-                uint32 opcodeLoadOffset = vTable->attrib_type_load_offsets[element->usage][element->usageIndex].load_opcodes[j];
++                const uint32 typeLoadOffset = fixups->entries[j].type_offset;
++                const uint32 opcodeLoadOffset = fixups->entries[j].opcode_offset;
+                 if (typeLoadOffset > 0)
+                     ((uint32*)vertex_spirv->output)[typeLoadOffset] = typeLoad;
+                 if (opcodeLoadOffset > 0)
+--- a/vendor/mojoshader/mojoshader_common.c
++++ b/vendor/mojoshader/mojoshader_common.c
+@@ -1065,10 +1065,11 @@
+     int i;
+     uint32 attr_loc = 0;
+     uint32 vOffset, pOffset;
+-    int vDataLen = vertex->output_len - sizeof(SpirvPatchTable);
+-    int pDataLen = pixel->output_len - sizeof(SpirvPatchTable);
+-    SpirvPatchTable *vTable = (SpirvPatchTable *) &vertex->output[vDataLen];
+-    SpirvPatchTable *pTable = (SpirvPatchTable *) &pixel->output[pDataLen];
++    SpirvPatchTable vertex_table, pixel_table;
++    const SpirvPatchTable *vTable = &vertex_table;
++    const SpirvPatchTable *pTable = &pixel_table;
++    read_spirv_patch_table(&vertex_table, vertex);
++    read_spirv_patch_table(&pixel_table, pixel);
+     const uint32 texcoord0Loc = pTable->attrib_offsets[MOJOSHADER_USAGE_TEXCOORD][0];
+
+     if (is_glspirv)
+--- a/vendor/mojoshader/profiles/mojoshader_profile_spirv.c
++++ b/vendor/mojoshader/profiles/mojoshader_profile_spirv.c
+@@ -9,6 +9,7 @@
+
+ #define __MOJOSHADER_INTERNAL__ 1
+ #include "mojoshader_profile.h"
++#include <limits.h>
+
+ #pragma GCC visibility push(hidden)
+
+@@ -787,29 +788,33 @@
+
+ static void spv_add_attrib_fixup(Context *ctx, RegisterList *r, unsigned int type_offset, unsigned int opcode_offset)
+ {
+-    uint32* next_types;
+-    uint32* next_opcodes;
+-
+     assert(r != NULL);
+-    #define TYPE_LOAD_OFFSET ctx->spirv.patch_table.attrib_type_load_offsets[r->usage][r->index]
+-
+-    next_types = (uint32*) Malloc(ctx, sizeof(uint32) * (TYPE_LOAD_OFFSET.num_loads + 1));
+-    next_opcodes = (uint32*) Malloc(ctx, sizeof(uint32) * (TYPE_LOAD_OFFSET.num_loads + 1));
+-
+-    memcpy(next_types, TYPE_LOAD_OFFSET.load_types, sizeof(uint32) * TYPE_LOAD_OFFSET.num_loads);
+-    memcpy(next_opcodes, TYPE_LOAD_OFFSET.load_opcodes, sizeof(uint32) * TYPE_LOAD_OFFSET.num_loads);
+-
+-    Free(ctx, TYPE_LOAD_OFFSET.load_types);
+-    Free(ctx, TYPE_LOAD_OFFSET.load_opcodes);
+-
+-    TYPE_LOAD_OFFSET.load_types = next_types;
+-    TYPE_LOAD_OFFSET.load_opcodes = next_opcodes;
+-
+-    TYPE_LOAD_OFFSET.load_types[TYPE_LOAD_OFFSET.num_loads] = type_offset;
+-    TYPE_LOAD_OFFSET.load_opcodes[TYPE_LOAD_OFFSET.num_loads] = opcode_offset;
+-
+-    TYPE_LOAD_OFFSET.num_loads += 1;
+-    #undef TYPE_LOAD_OFFSET
++    SpirvAttribFixups *fixups = &ctx->spirv.patch_table.attrib_type_load_offsets[r->usage][r->index];
++
++    if (fixups->count == fixups->capacity)
++    {
++        const uint32 capacity = fixups->capacity ? fixups->capacity * 2 : 4;
++        // The public allocator takes an int size.
++        if (capacity > INT_MAX / sizeof(SpirvAttribFixup))
++        {
++            out_of_memory(ctx);
++            return;
++        }
++
++        SpirvAttribFixup *entries = (SpirvAttribFixup *) Malloc(ctx, capacity * sizeof(*entries));
++        if (!entries)
++            return;
++
++        if (fixups->count)
++        {
++            memcpy(entries, fixups->entries, fixups->count * sizeof(*entries));
++            Free(ctx, fixups->entries);
++        }
++        fixups->entries = entries;
++        fixups->capacity = capacity;
++    }
++
++    fixups->entries[fixups->count++] = (SpirvAttribFixup) {type_offset, opcode_offset};
+ } // spv_add_attrib_fixup
+
+ static SpirvResult spv_loadreg(Context *ctx, RegisterList *r)
+@@ -2791,10 +2796,11 @@
+     for (i = 0; i < MOJOSHADER_USAGE_TOTAL; i++)
+         for (j = 0; j < 16; j++)
+             if (table->attrib_type_offsets[i][j])
+-                for (k = 0; k < table->attrib_type_load_offsets[i][j].num_loads; k++)
++                for (k = 0; k < table->attrib_type_load_offsets[i][j].count; k++)
+                 {
+-                     table->attrib_type_load_offsets[i][j].load_types[k] += base_offset;
+-                     table->attrib_type_load_offsets[i][j].load_opcodes[k] += base_offset;
++                     SpirvAttribFixup *fixup = &table->attrib_type_load_offsets[i][j].entries[k];
++                     fixup->type_offset += base_offset;
++                     fixup->opcode_offset += base_offset;
+                 } // for
+
+     push_output(ctx, &ctx->postflight);

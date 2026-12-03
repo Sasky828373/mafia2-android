@@ -10,6 +10,8 @@ Grundlage ist V35 auf `performance/v20-final-aio` (`6d992d58a50161fc99511849e6b0
 
 - Die D3D9-Bridge kopiert passende niedrigere Mip-Level, auch wenn Quell- und Zieltextur unterschiedlich lange Mip-Ketten haben. Nicht kompatible Formate, Layouts und Lock-Zustände werden vor der Kopie abgefangen. Ein gleiches GPU-residentes Mip verursacht keinen neuen Transfer. Ein Vulkan-Pixeltest prüft 0 Byte Transfer beim identischen Update und 32 Byte Transfer beim einzelnen geänderten 4×2-Mip.
 
+- MojoShader liest die an SPIR-V angehängten Patchtabellen über ausgerichtete Kopien. Die Attributkorrekturen wachsen in einer gemeinsamen Liste und werden nach dem Link oder einem Parsefehler freigegeben. Der Hosttest für einen Shader mit wiederholten Attributzugriffen misst 90 statt 210 Allokationen. Nach der Freigabe bleiben 0 statt 4 Shader-Fixup-Allokationen übrig.
+
 ## Diagnose und Vergleich
 
 Der Performance-Build startet ohne Frame-CSV und CPU-Sampling, sofern die vorhandenen Diagnosemarker und INI-Schalter aus sind. Für CPU-Sampling, Frame- und Pass-Daten die Datei `mafia2-vulkan-diagnostic-full.enable` im App-Dateiverzeichnis anlegen und das Spiel neu starten. Für den nächsten Performance-Lauf den Marker entfernen und bei separat aktiviertem `cpu_profile` den Wert auf `0` setzen.
