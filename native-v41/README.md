@@ -1,0 +1,6 @@
+# V41 NativePaths
+
+- DEFLATE: native match decoding now supports the guest zlib 32 KiB dictionary ring, including wrap and transitions into already-produced output. Invalid and overlapping windows retain the original fallback. The outer inflate state machine and checksum are still guest code. The V39/V40 tests remain, and 30,000 new randomized ring-copy tests compare bytes against a sequential reference.
+- Shaders: the existing native Vulkan SPIR-V compiler is retained. Final optimized SPIR-V is cached in a bounded 8 MiB file, exact original words are checked, checksum detects corrupt records, cached modules are validated and Vulkan creation is checked. Cache misses use the existing translator/optimizer. Deleting mafia2-v41-native-spirv.bin resets the cache. This avoids repeated optimization, not every D3D9 translation or GPU shader compilation.
+- PhysX/APEX: apply V40 native FCMP compare helpers to the generated chunks using x87 compare functions across eight physics modules. No physics solver replacement, change to numerical rounding, TSO, graphics quality or driver policy. Only changed chunks are rebuilt.
+- V41 adds new regression tests to CI; device testing remains necessary.
