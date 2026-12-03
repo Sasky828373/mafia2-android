@@ -1,0 +1,9 @@
+# V54 ExactTransfers
+
+Retains the V53 fix for the V51/V52 failed pre-V35 memcpy patch. No additional host optimization in this revision.
+
+The renderer requests Vulkan 1.3, where LOAD_OP_NONE is extension-defined (core only in 1.4); STORE_OP_NONE is independently core in 1.3. The older CI validation layer reported VUID-VkRenderingAttachmentInfo-loadOp-parameter for enum 1000400000. V54 uses the advertised VK_EXT_load_store_op_none extension only; otherwise uses the existing normal LOAD fallback. The prior KHR-first negotiation might have encountered an older layer which did not recognize the newer extension. This is a conservative compatibility change, not proof of the phone's artifact root cause; KHR-only devices deliberately lose that particular load-elision optimization until validated. The existing STORE_OP_NONE path is retained. See https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_load_store_op_none.html.
+
+GPU transfers: retain two exact nonoverlapping copy snapshots per destination face instead of one. A repeated copy can be skipped even after another disjoint region was copied. Full rectangle, filter, source texture/face/revision equality remains required. Any overlapping write invalidates an entire prior record, rendering or CPU updates invalidate the whole face, and source changes invalidate via existing revision tracking. No shader/format/quality/resolution/ordering/barrier changes. Reference marker mafia2-vulkan-v54-reference-copies.enable and the V49 reference mode select single-record behavior. Adds bounded metadata per texture, no new pixel cache. Benefit is workload dependent.
+
+CI adds actual Vulkan reference/pixel checks for alternating disjoint transfers, a one-pixel overlap, changed source, and changed destination. All inherited tests retained. New tests and full APK build not yet verified. No claim of on-device GPU reduction or flicker fix.
