@@ -1,0 +1,7 @@
+# V91 ShadowWork
+
+Extends the opt-in V90 shadow suppression mode (shadow_render = 0 in mafia2re.ini; restart required). Force the original engine's documented lowest shadow quality only in this mode, before its shadow-quality setter runs. This can reduce shadow generation work when the player previously selected medium/high. If already on low, there is no incremental saving from this quality override. Do not invent a fourth shadow enum or claim that all shadows are eliminated. Normal mode and graphics-reference mode keep their original quality choices. No FPS/resolution, texture, reflection or AO changes.
+
+Protect active occlusion queries: track successful begin/end transitions by guest query identity under the existing query mutex; decrement on final release. During a shadow pass with an active query, execute draws and revoke the verified-clear proof. Suppress the old unguarded ab_off shadows branch while V90 mode is enabled. Existing D3D9 render-thread ordering is assumed; this is not a new cross-thread synchronization protocol. No claim that all light leaks or graphics issues are fixed.
+
+Actually executed local x86-64 g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie: 100000 randomized serialized query transitions against a reference array, repeated begin/end and reset checks passed. Full host/renderer/ARM64/device tests have not run. CI intentionally skipped because the Actions quota is exhausted. The 10% GPU reduction goal remains unverified.
