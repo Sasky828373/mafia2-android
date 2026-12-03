@@ -1,0 +1,7 @@
+# V52 NativeAudioIO
+
+The FMOD native MPEG synthesis helper produces 32 PCM samples per call. Inspection of Clang 17 AArch64 -O2 assembly of the original clipping expression showed a real call to lrint for each sample. V52 keeps the dot products, reduction order, scaling, clipping limits and guest ABI unchanged, replacing lrint on the safely representable integer range with FRINTX and FCVTZS. FRINTX respects FPCR rounding and inexact reporting. Exceptional and large inputs keep libc lrint. The exact emitted sequence and production compiler behavior are still subject to CI. Tests compare 400476 values across four rounding modes, saturation boundaries, exceptional values and random float bits. They are added to host and AArch64 QEMU CI; no claim that these tests have already passed.
+
+Normal ReadFile no longer performs two clock reads and several atomic statistics updates for every read when performance/CPU/full diagnostics are off. Enable perf_stats=1, cpu_profile=1 or the existing mafia2-vulkan-diagnostic-full.enable marker before game startup to retain the metrics. The read/pread behavior, overlapped completion and trace/watch logging are unchanged; preserve errno immediately after a failed read so later logging cannot change the returned Win32 error. No file caching or I/O priority changes.
+
+V49 GraphicsDebug, V50 and V51 retained. No renderer or graphics-policy changes while flickering is still under investigation. No on-device speedup or utilization claim.
