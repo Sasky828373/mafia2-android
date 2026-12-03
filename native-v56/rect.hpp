@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstring>
+#include "v67_scan.hpp"
 namespace m2vk::work {
 struct ChangedRect { std::size_t x=0,y=0,width=0,height=0; };
 inline ChangedRect changedRect4(const unsigned char* old,const unsigned char* next,
@@ -14,10 +15,8 @@ inline ChangedRect changedRect4(const unsigned char* old,const unsigned char* ne
     for(auto y=top;y<bottom && (left || right<width);++y) {
         const auto* a=old+y*pitch;
         const auto* b=next+y*pitch;
-        for(std::size_t x=0;x<left;++x)
-            if(std::memcmp(a+x*4,b+x*4,4)){left=x;break;}
-        for(std::size_t x=width;x>right;--x)
-            if(std::memcmp(a+(x-1)*4,b+(x-1)*4,4)){right=x;break;}
+        left=firstChangedUnit(a,b,left,4);
+        right=lastChangedUnit(a,b,right,width,4);
     }
     return {left,top,right-left,bottom-top};
 }

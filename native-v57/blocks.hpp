@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstring>
+#include "v67_scan.hpp"
 #include <algorithm>
 namespace m2vk::work {
 struct BlockRect { std::size_t x=0,y=0,width=0,height=0; };
@@ -15,10 +16,8 @@ inline BlockRect changedBlocks(const unsigned char* old,const unsigned char* nex
     for(auto y=top;y<bottom&&(left||right<cols);++y) {
         const auto* a=old+y*pitch;
         const auto* b=next+y*pitch;
-        for(std::size_t x=0;x<left;++x)
-            if(std::memcmp(a+x*bytes,b+x*bytes,bytes)){left=x;break;}
-        for(std::size_t x=cols;x>right;--x)
-            if(std::memcmp(a+(x-1)*bytes,b+(x-1)*bytes,bytes)){right=x;break;}
+        left=firstChangedUnit(a,b,left,bytes);
+        right=lastChangedUnit(a,b,right,cols,bytes);
     }
     return {left,top,right-left,bottom-top};
 }
