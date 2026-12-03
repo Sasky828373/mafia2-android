@@ -1,0 +1,5 @@
+# V92 UniformBandwidth
+
+Previously V37/V73/V80 switched to a full GPU-visible uniform write and full CPU-shadow copy when more than half of a block was dirty or the 32-range list filled. V92 uses the already known first dirty register and exact 64/16-byte suffix comparisons to write only the enclosing changed register range. Sparse path, slot ownership, generation checks, shader data and graphics settings remain unchanged. The optimization can add suffix comparison work when margins are small; no GPU busy or FPS improvement has been measured.
+
+Actual local x86-64 test: g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie, 100000 randomized exact reconstructions including unaligned addresses and partial register tails passed. Synthetic dense 4096-byte block, changed interval [512,3584): 3072 bytes written to each destination rather than 4096, 25% less write traffic for that fallback example only. Full host/renderer integration, Vulkan and ARM64 tests not run. CI deliberately skipped because Actions quota is exhausted.
