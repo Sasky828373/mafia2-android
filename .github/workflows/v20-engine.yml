@@ -1,4 +1,4 @@
-name: V46 NativeHeap Native ARM64 Vulkan
+name: V47 NativeBindings Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -31,6 +31,7 @@ on:
       - 'native-v44/**'
       - 'native-v45/**'
       - 'native-v46/**'
+      - 'native-v47/**'
 permissions:
   contents: read
 jobs:
@@ -400,6 +401,7 @@ jobs:
           python3 native-v44/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v45/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v46/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v47/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -481,6 +483,10 @@ jobs:
           qemu-aarch64 "$RUNNER_TEMP/v45-arm-test"
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v46/test.cpp -o "$RUNNER_TEMP/v46-test"
           "$RUNNER_TEMP/v46-test"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v47/test.cpp -o "$RUNNER_TEMP/v47-test"
+          "$RUNNER_TEMP/v47-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror native-v47/test.cpp -o "$RUNNER_TEMP/v47-arm-test"
+          qemu-aarch64 "$RUNNER_TEMP/v47-arm-test"
           cd "$RUNNER_TEMP/v19"
           env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke build/host/bridge-test \
             D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native" LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
@@ -625,17 +631,17 @@ jobs:
           python3 native-v20/package-engine.py "$RUNNER_TEMP/renderer-unsigned.apk" build/android/arm64-v8a/libmain.so "$RUNNER_TEMP/v20-unsigned.apk"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V46-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V47-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V46-NativeHeap.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V46-NativeHeap.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V47-NativeBindings.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V47-NativeBindings.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V46-NativeHeap
+          name: Mafia2-V47-NativeBindings
           path: |
             output/*.apk
-            output/V46-engine-symbols.txt
+            output/V47-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error

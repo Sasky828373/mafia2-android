@@ -1,0 +1,5 @@
+# V47 NativeBindings
+
+Based on the corrected V46 commit. The original native Vulkan renderer already avoids redundant descriptor binds and caches uniform descriptors by exact four-word keys (upload page and byte range for both stages). V47 adds a bounded 128-entry direct-mapped, frame-local accelerator for those exact keys. The full map remains the owner and fallback; hash collisions cannot alias. Cache entries are populated only after a real map hit or successful descriptor update. All entries referencing a released upload page are invalidated before freeing Vulkan handles. A source assertion checks for unexpected map-removal paths in the patched renderer. No change to dynamic offsets, draw order, graphics, actual GPU command bindings or memory barriers.
+
+CI adds 500,000 deterministic randomized lookup/invalidation operations plus forced collisions, pointer handles and page index reuse, on host with UBSan and on ARM64 QEMU. Existing Vulkan software-driver and all V39–V46 tests remain. This reduces potential renderer CPU lookup work, not GPU shader execution. No measured phone speedup or fully native game source rewrite is asserted.
