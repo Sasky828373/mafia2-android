@@ -1,0 +1,7 @@
+# V55 ExactMipRows
+
+Lossless GPU transfer optimization for uncompressed four-byte texels, whole textures up to 64 KiB, 16 exact uploaded-byte shadow slots (1 MiB payload). Initial uploads populate a slot after commands are recorded. Updates to dirty subresources compare exact bytes and transfer only the contiguous band from first to last changed row. Equal mips transfer zero bytes. Dirty regions not present in the cache use the original full-mip copy, and compressed formats retain original behavior. Full-subresource barriers, ordering, image format, mip count, precision, and quality are unchanged. Cache collisions evict rather than alias. Only actually recorded update bytes modify the shadow. Release invalidates the slot. CPU comparison and cache overhead may outweigh savings for workloads with few small updates.
+
+Default on for Android, off for existing host tests except the explicit optimized/reference Vulkan test. Disable via mafia2-vulkan-v55-reference-mips.enable or global graphics reference. No new CPU engine optimization. All previous diagnostics and V54 corrections retained.
+
+CI: 20000 exact randomized row-band checks on host and ARM64 QEMU; Vulkan smoke test compares sampled image output and transferred bytes on unchanged and two changed-row updates. Example 8x8 RGBA8 full mip 256 bytes versus one changed row 32 bytes (87.5% fewer bytes for that update only). Tests added, not yet executed/confirmed. Actual phone GPU load, frame rate and flicker are not established.
