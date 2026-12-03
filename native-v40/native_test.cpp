@@ -42,6 +42,25 @@ int main() {
         int n=int(rng()%35)-2;
         assert(M2CullBoxAll(mn,mx,planes,n)==V40CullBoxAll(mn,mx,planes,n));
     }
+    // Every highest set bit and every possible tail length, including
+    // sparse masks whose zero interior bits still count in the guest.
+    for(unsigned i=0;i<2048;++i) {
+        float mn[4]={-1,-1,-1,0},mx[4]={1,1,1,0},planes[128];
+        for(auto& p:planes)p=float(int(rng()%4096)-2048)*0.0625f;
+        if(i%7==0)planes[rng()%128]=std::numeric_limits<float>::quiet_NaN();
+        if(i%11==0)planes[rng()%128]=INFINITY;
+        for(unsigned b=0;b<32;++b) {
+            const uint32_t high=uint32_t(1)<<b;
+            const uint32_t mask=high|(uint32_t(rng())&(high-1));
+            uint32_t x=0,y=0;
+            assert(M2CullBox(mn,mx,planes,mask,&x)==V40CullBox(mn,mx,planes,mask,&y));
+            assert(x==y);
+            assert(M2CullBoxAll(mn,mx,planes,int(b+1))==V40CullBoxAll(mn,mx,planes,int(b+1)));
+        }
+        uint32_t x=0,y=0;
+        assert(M2CullBox(mn,mx,planes,0,&x)==V40CullBox(mn,mx,planes,0,&y)&&x==y);
+    }
+    std::puts("V63: 65536 high-bit/tail comparisons and 2048 empty masks passed");
 #if defined(__aarch64__)
     std::puts("V40 ARM64 FCMP/NEON: 300064 exact comparison/culling cases passed");
 #else
