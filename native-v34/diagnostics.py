@@ -114,7 +114,8 @@ def renderer(root):
                 pass.topPrograms[2], pass.topProgramDraws[2], pass.topPrograms[3], pass.topProgramDraws[3]);
         }''')
     edit(p,'''             std::fflush(profile.get());'''.lstrip(),'''std::fflush(profile.get());''',n=1) if False else None
-    edit(p,'''                        "# pass,id,index,width,height,draws,color_slots,depth_vkformat,gpu_ms (sampled, may overlap)\\n"''','''                        "# pass,id,index,width,height,draws,color_slots,depth_vkformat,gpu_ms (sampled, may overlap)\\n"
+    # Match the header independently of indentation.
+    edit(p,'''# pass,id,index,width,height,draws,color_slots,depth_vkformat,gpu_ms (sampled, may overlap)\\n"''','''# pass,id,index,width,height,draws,color_slots,depth_vkformat,gpu_ms (sampled, may overlap)\\n"
                         "# passdetail,id,index,gpu_ms,color_id,depth_id,color_format,color_write_mask,store_flags,draw_attempts,unique_programs,query_draws,input_indices,input_vertices,geometry_bytes,uniform_bytes,texture_bytes,descriptor_binds,descriptor_writes,program1,draws1,program2,draws2,program3,draws3,program4,draws4\\n"''')
     # Reference run: isolate recent store and masked-depth optimizations.
     edit(p,'''            exactTileStores = !legacy && !gameMarker("mafia2-vulkan-v33-reference-stores.enable");''','''            const bool diagnosticReference = gameMarker("mafia2-vulkan-diagnostic-reference.enable");
