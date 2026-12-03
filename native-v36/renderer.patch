@@ -1,0 +1,459 @@
+--- a/include/m2vk.hpp
++++ b/include/m2vk.hpp
+@@ -36,6 +36,7 @@
+     std::string pipelineCachePath;
+     // At most one early queue submit after this many draws and a closed offscreen pass.
+     std::uint32_t earlySubmitAfterDraws = 0;
++    bool flushOcclusionQueries = false;
+     bool profilePasses = false;
+     std::uint32_t passTimingInterval = 12;
+     bool sampleFrameTiming = false;
+@@ -301,7 +302,7 @@
+
+ struct Coverage {
+     std::uint64_t samples = 0;
+-    std::uint32_t pending = 0;
++    std::uint32_t pending = 0, unsubmitted = 0;
+ };
+
+ struct TextureNeeds {
+@@ -438,6 +439,8 @@
+     void endPass();
+     void beginOcclusion(const std::shared_ptr<Coverage>& result);
+     void endOcclusion();
++    bool canSubmitOcclusion(const Coverage& result) const noexcept;
++    bool submitOcclusion(const Coverage& result);
+     std::uint64_t pollCompletedFrames();
+     std::uint64_t completedFrameNumber() const noexcept;
+     // Callers can retire resources from the game's loader threads.
+--- a/src/renderer.cpp
++++ b/src/renderer.cpp
+@@ -12,6 +12,8 @@
+ #include "shader.hpp"
+ #include "vk_functions.hpp"
+ #include "v30_bandwidth.hpp"
++#include "v36_query_progress.hpp"
++#include "v36_uniform_delta.hpp"
+ #include <spirv-tools/optimizer.hpp>
+
+ #include <algorithm>
+@@ -415,6 +417,9 @@
+     VkQueryPool occlusion = VK_NULL_HANDLE;
+     std::uint32_t occlusionToReset = QuerySlots;
+     std::vector<std::shared_ptr<Coverage>> queries;
++    std::array<VkFence, SubmitParts - 1> occlusionFences{};
++    work::QueryProgress<SubmitParts - 1> queryProgress;
++    bool occlusionSubmittedEarly = false;
+     std::vector<PassTiming> timedPasses;
+     Image color;
+     Image depth;
+@@ -427,7 +432,7 @@
+     std::array<GeometryUpload, GeometryUploadSlots> vertexUploads{}, indexUploads{};
+     std::unordered_map<Key<4>, CachedDescriptor, KeyHash> uniformDescriptors;
+     std::array<UniformSnapshot, 4096> uniformSnapshots{};
+-    std::vector<std::uint8_t> uniformSnapshotShadow;
++    std::unique_ptr<std::uint8_t[]> uniformSnapshotShadow;
+     std::uint32_t uniformSnapshotShadowUsed = 0;
+     std::vector<CachedUniformData> crossFrameUniforms;
+     std::uint64_t uniformCacheGeneration = 0;
+@@ -775,6 +780,7 @@
+     void destroyFrameResources(Frame& frame);
+     void wait(Frame& frame, bool measureFence = false);
+     void collectQueries(Frame& frame);
++    void collectOcclusion(Frame& frame, std::uint32_t first, std::uint32_t end);
+     void beginRecording(Frame& frame);
+     void beginCommands(Frame& frame);
+     void submitCommands(Frame& frame, VkSemaphore signal = VK_NULL_HANDLE, bool early = false);
+@@ -1713,6 +1719,8 @@
+         VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+         fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+         check(CreateFence(device, &fence, nullptr, &frame.fence), "vkCreateFence");
++        for (auto& earlyFence : frame.occlusionFences)
++            check(CreateFence(device, &fence, nullptr, &earlyFence), "vkCreateFence (occlusion part)");
+         frame.uploads.resize(1);
+         const auto capacity = std::min(options.uploadBytesPerFrame, UploadPageSize);
+         frame.uploads[0].buffer = makeBuffer(capacity, UploadUsage, true);
+@@ -1749,6 +1757,9 @@
+     for (auto& page : frame.uploads)
+         freeBuffer(page.buffer);
+     freeBuffer(frame.capture);
++    for (auto earlyFence : frame.occlusionFences)
++        if (earlyFence)
++            DestroyFence(device, earlyFence, nullptr);
+     if (frame.fence)
+         DestroyFence(device, frame.fence, nullptr);
+     if (frame.acquired)
+@@ -1799,17 +1810,24 @@
+         }
+         frame.timestampFrame = 0;
+     }
+-    if (frame.queries.empty())
+-        return;
++    frame.queryProgress.complete([&](auto first, auto end) {
++        collectOcclusion(frame, first, end);
++    });
++    frame.queries.clear();
++}
++
++void Renderer::Impl::collectOcclusion(Frame& frame, std::uint32_t first, std::uint32_t end) {
+     std::array<std::uint64_t, QuerySlots> values;
+-    const auto count = static_cast<std::uint32_t>(frame.queries.size());
+-    check(GetQueryPoolResults(device, frame.occlusion, 0, count, count * sizeof(values[0]), values.data(),
+-          sizeof(values[0]), VK_QUERY_RESULT_64_BIT), "vkGetQueryPoolResults");
+-    for (std::uint32_t i = 0; i != count; ++i) {
+-        frame.queries[i]->samples += values[i];
+-        --frame.queries[i]->pending;
+-    }
+-    frame.queries.clear();
++    const auto count = end - first;
++    // The corresponding submission fence has completed, including the reset.
++    check(GetQueryPoolResults(device, frame.occlusion, first, count, count * sizeof(values[0]),
++          values.data(), sizeof(values[0]), VK_QUERY_RESULT_64_BIT), "vkGetQueryPoolResults");
++    for (auto i = first; i != end; ++i) {
++        auto& result = frame.queries[i];
++        result->samples += values[i - first];
++        --result->pending;
++        result.reset();
++    }
+ }
+
+ void Renderer::Impl::wait(Frame& frame, bool measureFence) {
+@@ -1884,6 +1902,7 @@
+     check(ResetCommandPool(device, frame.commandPool, 0), "vkResetCommandPool");
+     ++counters.commandPoolResets;
+     frame.part = 0;
++    frame.occlusionSubmittedEarly = false;
+     beginRecording(frame);
+     if (frame.occlusionToReset) {
+         resetQueries(frame.cmd, frame.occlusion, frame.occlusionToReset);
+@@ -1926,9 +1945,19 @@
+     submit.pWaitSemaphoreInfos = &waitInfo;
+     submit.signalSemaphoreInfoCount = signal ? 1 : 0;
+     submit.pSignalSemaphoreInfos = &signalInfo;
+-    if (!early)
+-        check(ResetFences(device, 1, &frame.fence), "vkResetFences");
+-    check(QueueSubmit2(queue, 1, &submit, early ? VK_NULL_HANDLE : frame.fence), "vkQueueSubmit2");
++    const auto end = static_cast<std::uint32_t>(frame.queries.size());
++    auto& progress = frame.queryProgress;
++    const bool earlyQueries = early && end > progress.submitted;
++    const VkFence fence = early ? (earlyQueries ? frame.occlusionFences[frame.part] : VK_NULL_HANDLE) :
++        frame.fence;
++    if (fence)
++        check(ResetFences(device, 1, &fence), "vkResetFences");
++    check(QueueSubmit2(queue, 1, &submit, fence), "vkQueueSubmit2");
++    for (auto i = progress.submitted; i < end; ++i)
++        --frame.queries[i]->unsubmitted;
++    progress.submitted = end;
++    if (earlyQueries)
++        progress.earlyEnds[frame.part] = end;
+     if (!early) {
+         if (frame.sampleTiming && frame.timestamps)
+             frame.timestampFrame = counters.frames + 1;
+@@ -3113,7 +3142,7 @@
+             code.uniformBytes >= 256 && code.uniformBytes <= 4096) {
+             std::array<std::uint8_t, 4096> next;
+             packUniforms(code, registers, next.data());
+-            uploadedBytes = work::uploadUniformDelta(memory + replacementOffset, packed, next.data(), code.uniformBytes);
++            uploadedBytes = work::uploadRegisterDelta(memory + replacementOffset, packed, next.data(), code.uniformBytes);
+         } else {
+             packUniforms(code, registers, packed);
+             if (!frame.crossFrameUniformShadow.empty())
+@@ -3167,7 +3196,7 @@
+                 if (candidate.shadowOffset > frame.uniformSnapshotShadowUsed ||
+                     code.uniformBytes > frame.uniformSnapshotShadowUsed - candidate.shadowOffset)
+                     continue;
+-                previous = frame.uniformSnapshotShadow.data() + candidate.shadowOffset;
++                previous = frame.uniformSnapshotShadow.get() + candidate.shadowOffset;
+             } else if (candidate.persistentSlot != UINT32_MAX &&
+                        candidate.page == 0 && !frame.crossFrameUniformShadow.empty() &&
+                        candidate.offset >= frame.uniformCacheBase &&
+@@ -3218,11 +3247,12 @@
+     if (cached && !hostCached && code.uniformBytes <= 4096 &&
+         code.uniformBytes <= ShadowBudget - frame.uniformSnapshotShadowUsed) {
+         try {
+-            if (frame.uniformSnapshotShadow.empty())
+-                frame.uniformSnapshotShadow.resize(ShadowBudget);
++            // Every used byte is packed before it is read. Reserve without touching unused pages.
++            if (!frame.uniformSnapshotShadow)
++                frame.uniformSnapshotShadow.reset(new std::uint8_t[ShadowBudget]);
+             shadowOffset = frame.uniformSnapshotShadowUsed;
+             frame.uniformSnapshotShadowUsed += code.uniformBytes;
+-            packed = frame.uniformSnapshotShadow.data() + shadowOffset;
++            packed = frame.uniformSnapshotShadow.get() + shadowOffset;
+         } catch (const std::bad_alloc&) {
+             // No shadow under memory pressure; retain the ordinary upload.
+         }
+@@ -5072,6 +5102,7 @@
+     frame.queries.push_back(result);
+     frame.occlusionToReset = index + 1;
+     ++result->pending;
++    ++result->unsubmitted;
+     vk.CmdBeginQuery(frame.cmd, frame.occlusion, index,
+                      vk.enabled.occlusionQueryPrecise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+     vk.queryActive = true;
+@@ -5083,6 +5114,24 @@
+     auto& frame = *vk.current;
+     vk.CmdEndQuery(frame.cmd, frame.occlusion, static_cast<std::uint32_t>(frame.queries.size() - 1));
+     vk.queryActive = false;
++}
++
++bool Renderer::canSubmitOcclusion(const Coverage& result) const noexcept {
++    const auto* frame = impl_->current;
++    return impl_->options.flushOcclusionQueries && result.unsubmitted && frame && !frame->surfaceAcquired &&
++        !frame->occlusionSubmittedEarly && frame->part + 1 < SubmitParts;
++}
++
++bool Renderer::submitOcclusion(const Coverage& result) {
++    auto& vk = *impl_;
++    if (!canSubmitOcclusion(result))
++        return false;
++    require(!vk.rendering && !vk.queryActive, "Close the pass before submitting an occlusion query");
++    vk.submitOffscreenPart();
++    vk.current->occlusionSubmittedEarly = true;
++    vk.earlySubmitted = true;
++    ++vk.counters.earlySubmissions;
++    return true;
+ }
+
+ std::uint64_t Renderer::completedFrameNumber() const noexcept { return impl_->completed; }
+@@ -5104,9 +5153,20 @@
+         vk.completed = frame.serial;
+         break;
+     }
+-    for (auto& frame : vk.frames)
+-        if (&frame != vk.current && frame.serial && frame.serial <= vk.completed)
++    for (auto& frame : vk.frames) {
++        if (&frame != vk.current && frame.serial && frame.serial <= vk.completed) {
+             vk.collectQueries(frame);
++        } else {
++            frame.queryProgress.pollEarly(frame.part, [&](auto part) {
++                ++vk.counters.fencePollCalls;
++                const auto status = vk.GetFenceStatus(vk.device, frame.occlusionFences[part]);
++                if (status == VK_NOT_READY)
++                    return false;
++                check(status, "vkGetFenceStatus (occlusion part)");
++                return true;
++            }, [&](auto first, auto end) { vk.collectOcclusion(frame, first, end); });
++        }
++    }
+     return vk.completed;
+ }
+
+--- a/bridge.cpp
++++ b/bridge.cpp
+@@ -1213,12 +1213,13 @@
+     std::shared_ptr<m2vk::Coverage> coverage;
+     std::chrono::steady_clock::time_point lastCoveragePoll{};
+     std::uint64_t lastCoveragePollFrame = UINT64_MAX;
+-    void pollCoverage(DWORD flags) {
++    void pollCoverage(DWORD flags, const m2vk::Coverage* query = nullptr) {
+         const auto submitted = renderer->frameNumber();
+-        if (renderer->completedFrameNumber() >= submitted)
++        const bool submittedQuery = query && query->pending > query->unsubmitted;
++        if (!submittedQuery && renderer->completedFrameNumber() >= submitted)
+             return;
+         const auto now = std::chrono::steady_clock::now();
+-        if ((flags & D3DGETDATA_FLUSH) || lastCoveragePollFrame != submitted ||
++        if ((!query && (flags & D3DGETDATA_FLUSH)) || lastCoveragePollFrame != submitted ||
+             now - lastCoveragePoll >= std::chrono::microseconds(100)) {
+             lastCoveragePollFrame = submitted;
+             lastCoveragePoll = now;
+@@ -1289,8 +1290,10 @@
+             if (gameMarker("mafia2-vulkan-diagnostic-full.enable") ||
+                 gameMarker("mafia2-vulkan-profile.enable") || std::getenv("MAFIA2RE_VULKAN_PROFILE"))
+                 profile.reset(std::fopen("mafia2-vulkan-profil.csv", "w"));
+-            if (!gameMarker("mafia2-vulkan-single-submit.enable"))
++            if (!gameMarker("mafia2-vulkan-single-submit.enable")) {
+                 o.earlySubmitAfterDraws = 256;
++                o.flushOcclusionQueries = true;
++            }
+             o.dynamicRasterDepth = !gameMarker("mafia2-vulkan-static-state.enable");
+             o.omitUnusedFragmentShaders = !gameMarker("mafia2-vulkan-fragment-always.enable");
+             useReadOnlyDepth = !gameMarker("mafia2-vulkan-writable-depth.enable");
+@@ -1343,7 +1346,7 @@
+                 o.omitUnusedColorLoads = true;
+             if (gameMarker("mafia2-vulkan-reference-uniforms.enable"))
+                 o.reuseUniformsAcrossFrames = false;
+-            logError("V25 correctness", legacy ? "V24 fast-path comparison" : "strict shader, draw and attachment semantics");
++            if (sustainDiagnostics) logError("V25 correctness", legacy ? "V24 fast-path comparison" : "strict shader, draw and attachment semantics");
+         }
+ #endif
+         o.validation = std::getenv("MAFIA2RE_VULKAN_VALIDATION") != nullptr;
+@@ -1369,8 +1372,8 @@
+         configureBackbuffer(pp);
+         defaultState();
+ #if defined(__ANDROID__)
+-        if (androidSurface) {
+-            if (sustainDiagnostics) thermal.start();
++        if (androidSurface && sustainDiagnostics) {
++            thermal.start();
+             logHostPerformanceSettings();
+         }
+         SDL_DisplayMode display{};
+@@ -1385,10 +1388,10 @@
+             renderer->dynamicRasterDepthEnabled() ? "yes" : "no",
+             o.omitUnusedFragmentShaders ? "yes" : "no", useReadOnlyDepth ? "yes" : "no",
+             renderer->maxNativeVertexDivisor(), turnip ? turnip : "");
+-        logError("Vulkan configuration", settings);
++        if (sustainDiagnostics) logError("Vulkan configuration", settings);
+         if (profile) {
+             std::fprintf(profile.get(),
+-                "# Mafia2 Vulkan V35 StreamingWork, GPU=%s, %s, timestamp_queries=%s, backbuffer=%ux%u, swapchain=%ux%u, window=%ux%u\n",
++                "# Mafia2 Vulkan V36 QueryWork, GPU=%s, %s, timestamp_queries=%s, backbuffer=%ux%u, swapchain=%ux%u, window=%ux%u\n",
+                 renderer->gpuName(), settings, renderer->gpuTimingSupported() ? "yes" : "no",
+                 pp.BackBufferWidth, pp.BackBufferHeight, renderer->extent().width, renderer->extent().height,
+                 renderer->windowExtent().width, renderer->windowExtent().height);
+@@ -3172,6 +3175,7 @@
+     bool issued = false, ended = false;
+     bool resultReady = false;
+     DWORD resultValue = 0;
++    unsigned unsubmittedPolls = 0;
+     std::uint64_t frame = 0;
+
+     Query(Device &d, D3DQUERYTYPE t) : device(d), type(t) { owner.set(&d); }
+@@ -3194,6 +3198,7 @@
+             return D3DERR_INVALIDCALL;
+         return device.guard("Issue query", [&] {
+             resultReady = false;
++            unsubmittedPolls = 0;
+             if (type == D3DQUERYTYPE_EVENT) {
+                 frame = device.renderer->frameNumber() + (device.frame ? 1 : 0);
+                 issued = ended = true;
+@@ -3201,7 +3206,10 @@
+                 need(!device.coverage || device.coverage == counter, "overlapping occlusion queries");
+                 if (device.coverage)
+                     device.endCoverageSegment();
+-                counter = std::make_shared<m2vk::Coverage>();
++                if (counter && counter.use_count() == 1 && !counter->pending)
++                    *counter = {};
++                else
++                    counter = std::make_shared<m2vk::Coverage>();
+                 device.coverage = counter;
+                 issued = true;
+                 ended = false;
+@@ -3237,7 +3245,15 @@
+                     value = TRUE;
+                 } else if (counter) {
+                     if (counter->pending) {
+-                        device.pollCoverage(flags);
++                        // Explicit flushes and repeated polls of recorded work can both
++                        // require progress before Present. Keep the split offscreen and bounded.
++                        if (device.renderer->canSubmitOcclusion(*counter) &&
++                            ((flags & D3DGETDATA_FLUSH) || ++unsubmittedPolls >= 3)) {
++                            device.close();
++                            device.renderer->submitOcclusion(*counter);
++                            device.lastCoveragePollFrame = UINT64_MAX;
++                        }
++                        device.pollCoverage(flags, counter.get());
+                         if (counter->pending)
+                             return;
+                     }
+@@ -3353,7 +3369,7 @@
+ #if defined(__ANDROID__)
+     static std::atomic_flag initialized = ATOMIC_FLAG_INIT;
+     if (!initialized.test_and_set(std::memory_order_relaxed))
+-        writeStartupLog("Build", "Mafia2 Vulkan V35 StreamingWork", true);
++        writeStartupLog("Build", "Mafia2 Vulkan V36 QueryWork", true);
+ #endif
+     logError("Direct3DCreate9", details);
+     if ((version & 0x7fffffffu) != D3D_SDK_VERSION) {
+--- a/tests/smoke.cpp
++++ b/tests/smoke.cpp
+@@ -7,6 +7,8 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <iostream>
++#include <thread>
++#include <chrono>
+ #include <stdexcept>
+ #include <string>
+
+@@ -696,12 +698,13 @@
+               << " uniform bytes across " << frames << " frames. All frame captures matched.\n";
+ }
+
+-void verifyEarlyQueueSubmit(const m2vk::VertexLayout& layout, bool validation) {
++void verifyEarlyQueueSubmit(const m2vk::VertexLayout& layout, bool validation, bool force) {
+     m2vk::Options options;
+     options.extent = {16, 16};
+     options.profile = options.profilePasses = true;
+     options.validation = validation;
+-    options.earlySubmitAfterDraws = 1;
++    options.earlySubmitAfterDraws = force ? 0 : 1;
++    options.flushOcclusionQueries = force;
+     m2vk::Renderer renderer(options);
+     const auto program = renderer.createProgram(bytes(VertexShader), bytes(PixelShader), layout);
+     m2vk::SamplerInfo samplerInfo;
+@@ -743,8 +746,24 @@
+     renderer.draw(draw);
+     renderer.endOcclusion();
+     renderer.endPass();
++    if (force) {
++        renderer.pollCompletedFrames();
++        require(query->pending == 1 && query->unsubmitted == 1,
++                "Unsubmitted query data was read from the pool");
++        require(renderer.submitOcclusion(*query), "Repeated poll could not submit offscreen query work");
++    }
+     require(renderer.stats().submissions == 1 && renderer.stats().earlySubmissions == 1,
+             "The GPU submission waited for Present");
++    require(query->unsubmitted == 0, "The early query segment was not submitted");
++    require(!renderer.submitOcclusion(*query), "A submitted query was submitted twice");
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
++    while (query->pending && std::chrono::steady_clock::now() < deadline) {
++        renderer.pollCompletedFrames();
++        if (query->pending)
++            std::this_thread::yield();
++    }
++    require(!query->pending && query->samples == 256 && !renderer.frameNumber(),
++            "Exact early query coverage was not available before Present");
+
+     pass.outputs[0].keep = true;
+     renderer.beginPass(pass);
+@@ -783,7 +802,7 @@
+     renderer.blit(target, {}, 0, {}, VK_FILTER_NEAREST);
+     renderer.finishFrame(true);
+     verifyImage(renderer.readPixels(), options.extent);
+-    require(renderer.stats().submissions == submissions + 2, "Both parts must reach the queue");
++    require(renderer.stats().submissions == submissions + (force ? 1 : 2), "Wrong submission count");
+     for (unsigned i = 0; i != 3; ++i) {
+         renderer.beginFrame();
+         renderer.finishFrame();
+@@ -1280,7 +1299,7 @@
+
+ }
+
+-int main() try {
++int main(int argc, char** argv) try {
+     {
+         m2vk::DurationHistogram budget;
+         require(budget.take().p95Ms < 0, "Empty frame budget reported a measurement");
+@@ -1302,13 +1321,18 @@
+         options.pipelineCachePath = path;
+     options.extent = {114, 52};
+     options.validation = std::getenv("M2VK_VALIDATION") != nullptr;
+-    m2vk::Renderer renderer(options);
+     m2vk::VertexLayout layout;
+     layout.strides[0] = sizeof(Vertex);
+     layout.attributes = {
+         {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0},
+         {5, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
+     };
++    if (argc == 2 && std::strcmp(argv[1], "--occlusion") == 0) {
++        verifyEarlyQueueSubmit(layout, options.validation, false);
++        verifyEarlyQueueSubmit(layout, options.validation, true);
++        return 0;
++    }
++    m2vk::Renderer renderer(options);
+     const auto program = renderer.createProgram(bytes(VertexShader), bytes(PixelShader), layout);
+     require(program == renderer.createProgram(bytes(VertexShader), bytes(PixelShader), layout),
+             "Identical programs must reuse the translated shaders");
+@@ -1406,7 +1430,8 @@
+     verifyCoverageShaders(options.validation);
+     verifyUploadPages(layout, options.validation);
+     verifyCrossFrameUniforms(layout, options.validation);
+-    verifyEarlyQueueSubmit(layout, options.validation);
++    verifyEarlyQueueSubmit(layout, options.validation, false);
++    verifyEarlyQueueSubmit(layout, options.validation, true);
+     verifyPresentationGeometry();
+     verifyPipelineVariants(layout, options.validation);
+     verifyTransferLayouts(options.validation);

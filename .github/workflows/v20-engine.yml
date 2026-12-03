@@ -1,4 +1,4 @@
-name: V35 StreamingWork Native ARM64 Vulkan
+name: V36 QueryWork Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -20,6 +20,7 @@ on:
       - 'native-v33/**'
       - 'native-v34/**'
       - 'native-v35/**'
+      - 'native-v36/**'
 permissions:
   contents: read
 jobs:
@@ -378,10 +379,11 @@ jobs:
           python3 native-v34/diagnostics.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v35/streaming.py
           python3 native-v35/streaming.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v36/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev cmake ninja-build
+          sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev cmake ninja-build mesa-vulkan-drivers vulkan-validationlayers spirv-tools
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.0"
       - name: Restore public SPIRV build
         id: spirv-cache
@@ -422,6 +424,16 @@ jobs:
           git clone --depth 1 https://github.com/misyltoad/dxvk-native.git "$RUNNER_TEMP/dxvk-native"
           test -f "$RUNNER_TEMP/dxvk-native/include/native/directx/d3d9.h"
           test -f "$RUNNER_TEMP/dxvk-native/include/native/windows/windows.h"
+      - name: Verify native Vulkan query results with the software driver
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$RUNNER_TEMP/v19/src" native-v36/work_test.cpp -o "$RUNNER_TEMP/v36-work-test"
+          "$RUNNER_TEMP/v36-work-test"
+          cd "$RUNNER_TEMP/v19"
+          env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$icd"
+          VK_DRIVER_FILES="$icd" M2VK_VALIDATION=1 build/host/smoke --occlusion
       - name: Test and compile renderer
         run: |
           cd "$RUNNER_TEMP/v19"
@@ -503,6 +515,7 @@ jobs:
           python3 native-v32/community_work.py host
           python3 native-v34/diagnostics.py host
           python3 native-v35/streaming.py host
+          python3 native-v36/apply.py host .
           mkdir -p "$RUNNER_TEMP/v24-thinlto"
           python3 - <<'PY'
           from pathlib import Path
@@ -543,17 +556,17 @@ jobs:
           python3 native-v20/package-engine.py "$RUNNER_TEMP/renderer-unsigned.apk" build/android/arm64-v8a/libmain.so "$RUNNER_TEMP/v20-unsigned.apk"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V35-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V36-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V35-StreamingWork.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V35-StreamingWork.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V36-QueryWork.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V36-QueryWork.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V35-StreamingWork
+          name: Mafia2-V36-QueryWork
           path: |
             output/*.apk
-            output/V35-engine-symbols.txt
+            output/V36-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error

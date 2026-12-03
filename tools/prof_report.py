@@ -2,12 +2,19 @@
 """Profile report for the Android build: reads the game's log from the phone (or a saved logcat file), maps the CPU
 profiler's libmain offsets to function names with the unstripped library, and prints where the time goes.
 
-  tools/prof_report.py [--serial S] [--log FILE] [--last N]
+  tools/prof_report.py [--serial S] [--log FILE] [--last N] [--symbols V36-engine-symbols.txt]
 
-CPU: the last N "profile:" reports (default 3), summed per function; "via" rows are samples in libc, the driver or
-DXVK charged to the libmain function that called them. Threads: samples per thread with their names.
-GPU: the last "gpu:" frames. Perf: the last fps lines."""
-import argparse, bisect, collections, os, re, subprocess, sys
+CPU samples are grouped by symbol. "via" rows are attributed through a caller in libmain. The profiler
+rounds direct samples down to a 64-byte bucket, so a bucket at a function boundary can be ambiguous.
+Use the symbol table shipped with the APK that produced the log.
+"""
+import argparse
+import bisect
+import collections
+import os
+from pathlib import Path
+import re
+import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "build/android/arm64-v8a/libmain.so")
@@ -17,14 +24,21 @@ def adb(serial, *args):
     cmd = ["adb"] + (["-s", serial] if serial else []) + list(args)
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=60).stdout
 
-def symbols():
-    out = subprocess.run([NDK_NM, "-n", "--defined-only", LIB], capture_output=True, text=True).stdout
+def symbols(table, library, nm):
+    if table:
+        lines = Path(table).read_text().splitlines()
+    else:
+        lines = subprocess.check_output([nm, "-n", "--defined-only", library], text=True).splitlines()
     syms = []
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) >= 3 and p[1] in "tTwW":
-            syms.append((int(p[0], 16), p[2]))
-    return [a for a, _ in syms], [n for _, n in syms]
+    for line in lines:
+        fields = line.split()
+        if len(fields) >= 3 and fields[1] in ("t", "T", "w", "W"):
+            syms.append((int(fields[0], 16), fields[2]))
+    if not syms:
+        raise ValueError("No function symbols found in " + str(table or library))
+    syms.sort(key=lambda symbol: symbol[0])
+    return [address for address, _ in syms], [name for _, name in syms]
+
 
 def demangle(name):
     if not name.startswith("_Z"):
@@ -39,14 +53,20 @@ def main():
     ap.add_argument("--serial")
     ap.add_argument("--log")
     ap.add_argument("--last", type=int, default=3)
-    ap.add_argument("--lib", help="unstripped module the offsets refer to (PC: build/native/mafia2-native)")
-    ap.add_argument("--nm", help="nm to read it with (PC: nm)")
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--lib", help="unstripped library that produced the log")
+    source.add_argument("--symbols", help="symbol table from the same GitHub Actions APK artifact")
+    ap.add_argument("--nm", help="nm executable for --lib")
     a = ap.parse_args()
-    global LIB, NDK_NM
-    LIB = a.lib or LIB
-    NDK_NM = a.nm or NDK_NM
-    text = open(a.log, errors="replace").read() if a.log else adb(a.serial, "logcat", "-d", "-s", "mafia2re")
-    lines = [re.sub(r"^.*?mafia2re: ", "", l) for l in text.splitlines() if "mafia2re:" in l or not a.log or True]
+    if a.last < 1:
+        ap.error("--last must be positive")
+    text = Path(a.log).read_text(errors="replace") if a.log else adb(a.serial, "logcat", "-d", "-s", "mafia2re")
+    lines = [re.sub(r"^.*?mafia2re: ", "", line) for line in text.splitlines()]
+    if a.symbols:
+        version = re.fullmatch(r"(V\d+)-engine-symbols\.txt", Path(a.symbols).name)
+        recorded = set(re.findall(r"(?m)^(?:Build: |# )Mafia2 Vulkan (V\d+)\b", text))
+        if version and recorded and recorded != {version[1]}:
+            ap.error(f"symbol table is {version[1]}, log reports {', '.join(sorted(recorded))}")
     # CPU reports
     reports, cur = [], None
     for l in lines:
@@ -57,8 +77,11 @@ def main():
             reports[-1]["threads"] = l
         elif l.startswith("profile:") and cur is not None:
             cur["items"] += re.findall(r" (c?)([0-9a-f]+):(\d+)", l)
-    addrs, names = symbols()
     if reports:
+        try:
+            addrs, names = symbols(a.symbols, a.lib or LIB, a.nm or NDK_NM)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            ap.error(str(error))
         use = reports[-a.last:]
         per = collections.Counter()
         total = 0
@@ -74,7 +97,7 @@ def main():
         for fn, cnt in per.most_common(40):
             print(f"  {100.0 * cnt / max(total, 1):5.1f}%  {fn}")
         names_by_tid = {}
-        pid = adb(a.serial, "shell", "pidof", "com.mafia2re.game").strip()
+        pid = adb(a.serial, "shell", "pidof", "com.mafia2re.game").strip() if not a.log else ""
         if pid:
             for row in adb(a.serial, "shell", "ps", "-T", "-p", pid).splitlines()[1:]:
                 p = row.split()

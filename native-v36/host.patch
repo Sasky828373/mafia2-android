@@ -1,0 +1,222 @@
+--- a/src/native/runtime.cpp
++++ b/src/native/runtime.cpp
+@@ -239,8 +239,11 @@
+             if (uint32_t(entry >> 32) == target) {
+                 const auto fn = reinterpret_cast<RecompFn>(g_compact_base + intptr_t(int32_t(uint32_t(entry))));
+                 const intptr_t off = reinterpret_cast<intptr_t>(fn) - intptr_t(base);
+-                if (off == intptr_t(int32_t(off)))
+-                    __atomic_store_n(&hot[hi], (uint64_t(target) << 32) | uint32_t(int32_t(off)), __ATOMIC_RELAXED);
++                if (off == intptr_t(int32_t(off))) {
++                    const uint64_t cached = (uint64_t(target) << 32) | uint32_t(int32_t(off));
++                    __atomic_store_n(&hot_secondary[si], cached, __ATOMIC_RELAXED);
++                    __atomic_store_n(&hot[hi], cached, __ATOMIC_RELAXED);
++                }
+                 return fn;
+             }
+         }
+@@ -276,17 +279,9 @@
+
+
+ static void DispatchUnresolved(Ctx* ctx, uint32_t target);
+-static inline void CallImport(Ctx* ctx, uint32_t target) {
+-    Ctx* saved = tl_ctx;
+-    tl_ctx = ctx;
+-    native::DispatchImport(ctx, target);
+-    tl_ctx = saved;
+-}
+ extern "C" void RecompDispatchSlowIC(Ctx* ctx, uint32_t target, uint64_t* ic) {
+-    if (native::InImportArea(target)) {
+-        CallImport(ctx, target);
++    if (native::DispatchImport(ctx, target))
+         return;
+-    }
+     {
+         if (RecompFn fn = RecompLookup(target)) {
+             const intptr_t off = reinterpret_cast<intptr_t>(fn) - intptr_t(reinterpret_cast<uintptr_t>(&RecompLookup));
+@@ -301,10 +296,8 @@
+
+ extern "C" void RecompDispatch(Ctx* ctx, uint32_t target) {
+     // Import calls first (D3D alone makes 20 000-30 000 a frame): straight to the handler, no hash probes.
+-    if (native::InImportArea(target)) {
+-        CallImport(ctx, target);
++    if (native::DispatchImport(ctx, target))
+         return;
+-    }
+     if (RecompFn fn = RecompLookup(target)) {
+         fn(ctx);
+         return;
+@@ -321,9 +314,8 @@
+         }
+         target = real;
+     }
+-    Ctx* saved = tl_ctx;
+-    tl_ctx = ctx;
+     if (!DispatchImport(ctx, target)) {
++        tl_ctx = ctx;
+         // Usually a call through a vtable: show the registers and what the object and its vtable look like.
+         Log("bad call to %08x: eax %08x ecx %08x edx %08x ebx %08x esi %08x edi %08x esp %08x", target, ctx->eax, ctx->ecx,
+             ctx->edx, ctx->ebx, ctx->esi, ctx->edi, ctx->esp);
+@@ -347,7 +339,6 @@
+         }
+         Fatal("call to %08x: neither recompiled nor an import (return address %08x)", target, R32(ctx->esp));
+     }
+-    tl_ctx = saved;
+ }
+
+ // Spinlocks for locked operations on misaligned addresses (runtime.h RecompLockAddr), shared by all generated code.
+--- a/src/native/imports.cpp
++++ b/src/native/imports.cpp
+@@ -156,14 +156,18 @@
+     return Handlers().count(Key(dll, name)) != 0;
+ }
+
+-bool InImportArea(uint32_t target) {
+-    const auto base = g_thunk_base.load(std::memory_order_acquire);
+-    return base && target - base < kThunkSize;
+-}
++extern thread_local Ctx* tl_ctx;
+
+ bool DispatchImport(Ctx* ctx, uint32_t target) {
+     const auto base = g_thunk_base.load(std::memory_order_acquire);
+     if (!base || target - base >= kThunkSize) return false;
++    // Guest callbacks made by an import must continue on this guest stack.
++    struct ActiveContext {
++        Ctx*& active;
++        Ctx* saved;
++        ~ActiveContext() { active = saved; }
++    } current{tl_ctx, tl_ctx};
++    tl_ctx = ctx;
+     if (target & (kSlot - 1)) Fatal("call into the import area at %08x", target);
+     const auto index = (target - base) / kSlot;
+     int slow = g_import_slow.load(std::memory_order_relaxed);
+--- a/src/native/guest.h
++++ b/src/native/guest.h
+@@ -77,7 +77,6 @@
+ uint32_t ImportThunk(const char* dll, const char* name);
+ // True and runs the handler when `target` is an import thunk.
+ bool DispatchImport(Ctx* ctx, uint32_t target);
+-bool InImportArea(uint32_t target);  // an import thunk: no recompiled function lives there
+ // True when the host implements dll!name (GetProcAddress: NULL for everything else, as on Windows).
+ bool HasImport(const char* dll, const char* name);
+ void RegisterImports(const ImportDef* defs, size_t count);
+--- a/src/native/d3d9.cpp
++++ b/src/native/d3d9.cpp
+@@ -243,6 +243,8 @@
+ }  // namespace
+ std::atomic<uint64_t> g_frames{0};  // presented frames (watchdog, perf log)
+ extern std::atomic<float> g_fps;  // main.cpp: frames per second over the last second
++void ForgetQuery(uint32_t guest);
++
+ namespace {
+ constexpr uint32_t kGraveFrames = 3;
+
+@@ -293,6 +295,8 @@
+         r = host->Release();
+     }
+     if (r == 0) {
++        if constexpr (std::is_same_v<T, IDirect3DQuery9>)
++            ForgetQuery(g);
+         ForgetResource(host);
+         Forget(g);
+     }
+@@ -1259,11 +1263,15 @@
+     uint32_t misses_this_frame = 0;
+ };
+ std::mutex g_query_mutex;
+-std::unordered_map<IDirect3DQuery9*, QueryState> g_queries;
+-void QueryIssued(IDirect3DQuery9* q, uint32_t flags) {
++std::unordered_map<uint32_t, QueryState> g_queries;
++void ForgetQuery(uint32_t guest) {
++    std::lock_guard<std::mutex> lock(g_query_mutex);
++    g_queries.erase(guest);
++}
++void QueryIssued(uint32_t guest, IDirect3DQuery9* q, uint32_t flags) {
+     if (!(flags & (D3DISSUE_BEGIN | D3DISSUE_END)) || q->GetType() != D3DQUERYTYPE_OCCLUSION) return;
+     std::lock_guard<std::mutex> lock(g_query_mutex);
+-    auto& state = g_queries[q];
++    auto& state = g_queries[guest];
+     state.miss_frame = ~0ull;
+     state.misses_this_frame = 0;
+     if (flags & D3DISSUE_BEGIN)
+@@ -1276,7 +1284,8 @@
+ #else
+     static const bool nowait = SettingInt("query_nowait", 0) != 0;
+ #endif
+-    auto* q = Host<IDirect3DQuery9>(Arg(c, 0));
++    const uint32_t guest = Arg(c, 0);
++    auto* q = Host<IDirect3DQuery9>(guest);
+     DWORD flags = Arg(c, 3);
+     // A flush on the first miss is usually enough; if the event was not yet submitted then (e.g. right after a device
+     // reset), DXVK would never submit it while the game spins here, so flush again now and then.
+@@ -1298,9 +1307,15 @@
+     // many times a frame, and every ask is a DXVK call. It may
+     // become ready a frame later than it would have.
+     static const bool repoll_cache = SettingInt("query_repoll_cache", 1) != 0;
++    const auto recordPending = [] {
++        if (PerfStatsOn())
++            g_occ_pending_total.fetch_add(1, std::memory_order_relaxed);
++        if (g_ab != kAbNone)
++            g_occ_pending.fetch_add(1, std::memory_order_relaxed);
++    };
+     if (type == D3DQUERYTYPE_OCCLUSION) {
+         std::lock_guard<std::mutex> lock(g_query_mutex);
+-        auto& state = g_queries[q];
++        auto& state = g_queries[guest];
+         if (state.faked) {
+             if (Arg(c, 1) && Arg(c, 2) >= 4) W32(Arg(c, 1), 1000u);
+             Return(c, 0, 4);
+@@ -1311,22 +1326,22 @@
+             state.miss_frame == frame && state.misses_this_frame < 64 &&
+             (state.misses_this_frame & 7u) != 0) {
+             ++state.misses_this_frame;
+-            g_occ_pending.fetch_add(1, std::memory_order_relaxed);
+-            g_occ_pending_total.fetch_add(1, std::memory_order_relaxed);
++            recordPending();
+             ++misses;
+             Return(c, uint32_t(S_FALSE), 4);
+             return;
+         }
+     }
+     HRESULT r = q->GetData(Ptr<void>(Arg(c, 1)), Arg(c, 2), wait_free ? 0 : flags);
+-    if (r == S_FALSE && occ_honest) { g_occ_pending.fetch_add(1, std::memory_order_relaxed); g_occ_pending_total.fetch_add(1, std::memory_order_relaxed); }
++    if (r == S_FALSE && occ_honest)
++        recordPending();
+     // Some engine code (f_017ab360, in cutscenes and while streaming) spins on an occlusion query until it is ready,
+     // and on Mali that took 2-5 s a frame (render thread asleep in this loop, GPU idle). A query asked 64 times in one
+     // frame is being spun on, not polled once a frame: answer "visible" so the frame goes on.
+     bool spinning = false;
+     if (r == S_FALSE && occ_honest) {
+         std::lock_guard<std::mutex> lock(g_query_mutex);
+-        auto& state = g_queries[q];
++        auto& state = g_queries[guest];
+         const uint64_t frame = g_frames.load(std::memory_order_relaxed);
+         if (state.miss_frame == frame) ++state.misses_this_frame;
+         else state.miss_frame = frame, state.misses_this_frame = 1;
+@@ -1334,7 +1349,7 @@
+     }
+     if (r == S_OK && type == D3DQUERYTYPE_OCCLUSION) {
+         std::lock_guard<std::mutex> lock(g_query_mutex);
+-        auto& state = g_queries[q];
++        auto& state = g_queries[guest];
+         state.miss_frame = ~0ull;
+         state.misses_this_frame = 0;
+     }
+--- a/src/native/d3d9_gen.inc
++++ b/src/native/d3d9_gen.inc
+@@ -733,7 +733,15 @@
+ static void h_IDirect3DQuery9_GetDevice(Ctx* c) { IDirect3DDevice9* out1 = nullptr; auto r = Host<IDirect3DQuery9>(Arg(c, 0))->GetDevice(Arg(c, 1) ? &out1 : nullptr); if (Arg(c, 1)) W32(Arg(c, 1), Wrap(out1)); Return(c, (uint32_t)r, 2); }
+ static void h_IDirect3DQuery9_GetType(Ctx* c) { auto r = Host<IDirect3DQuery9>(Arg(c, 0))->GetType();  Return(c, (uint32_t)r, 1); }
+ static void h_IDirect3DQuery9_GetDataSize(Ctx* c) { auto r = Host<IDirect3DQuery9>(Arg(c, 0))->GetDataSize();  Return(c, (uint32_t)r, 1); }
+-static void h_IDirect3DQuery9_Issue(Ctx* c) { QueryIssued(Host<IDirect3DQuery9>(Arg(c, 0)), Arg(c, 1)); auto r = Host<IDirect3DQuery9>(Arg(c, 0))->Issue((DWORD)Arg(c, 1));  Return(c, (uint32_t)r, 2); }
++static void h_IDirect3DQuery9_Issue(Ctx* c) {
++    const auto guest = Arg(c, 0);
++    const auto flags = Arg(c, 1);
++    auto* query = Host<IDirect3DQuery9>(guest);
++    const auto result = query->Issue(flags);
++    if (SUCCEEDED(result))
++        QueryIssued(guest, query, flags);
++    Return(c, static_cast<uint32_t>(result), 2);
++}
+ void Manual_IDirect3DQuery9_GetData(Ctx* c);
+ static void h_IDirect3DQuery9_GetData(Ctx* c) { Manual_IDirect3DQuery9_GetData(c); }
+ static const MethodDef kMethods_IDirect3DQuery9[] = {
