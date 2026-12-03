@@ -21,9 +21,12 @@ case "$mode" in
     mkdir -p "$dest"
     adb logcat -d -v threadtime > "$dest/logcat.txt"
     adb shell am force-stop "$P"
-    for f in mafia2-graphics-trace.csv mafia2-native.log mafia2-vulkan-startup.log mafia2-vulkan-profil.csv mafia2-vulkan-ubwc.log; do
-      adb pull "$D/$f" "$dest/" || true
-    done
+    # Collect actual filenames, including timestamped startup/native logs.
+    # Restrict to diagnostic files; do not copy game assets or saves.
+    adb shell "for f in '$D'/mafia2-graphics-trace*.csv '$D'/mafia2-native*.log '$D'/mafia2-vulkan-startup*.log '$D'/mafia2-vulkan-profil*.csv '$D'/mafia2-vulkan-ubwc*.log; do [ ! -f \"\$f\" ] || printf '%s\\n' \"\$f\"; done; true" |
+      tr -d '\r' | while IFS= read -r f; do
+        [[ -n "$f" ]] && adb pull "$f" "$dest/" || true
+      done
     adb shell "ls -l '$D'" > "$dest/files.txt"
     echo "Diagnose: $dest"
     ;;
