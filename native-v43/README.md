@@ -1,0 +1,7 @@
+# V43 NativeSIMD
+
+V43 retains V39–V42 and adds explicit native AArch64 implementations of 37 packed integer MMX/SSE operations: wrapping and saturating arithmetic, comparisons, min/max, rounded averages, bitwise operations, multiply-high, multiply-add and sum of absolute differences. Both 8-byte and 16-byte forms are covered. The original implementation remains for other widths and non-ARM64 targets. The generated engine and all eight physics modules receive the replacements only in chunks that actually use them. The old scalar helpers are kept as the differential oracle. There is no change to x86 memory ordering, floating-point precision, or physics algorithms.
+
+The CI harness compares 1776000 results and entire guard-buffer contents including unaligned registers, extreme lanes, identical operands and multiply-add wraparound. It runs both on the host and with AArch64 QEMU. This tests instruction-level equivalence, not actual device speed. No assertion of a whole native PhysX/engine rewrite.
+
+The persistent SPIR-V cache now records successful optimizer decisions where the original module is deliberately retained. An empty output denotes the exact original input, saving disk space and avoiding repeated optimizer passes on later starts. The file format is versioned, exact input comparison and validation remain, and errors are never negatively cached. New file mafia2-v43-native-spirv.bin; V41 cache stays untouched. First-use D3D9 translation and Vulkan driver shader compilation remain. No graphics, driver or thermal policy changes.
