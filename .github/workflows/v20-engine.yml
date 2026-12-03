@@ -1,4 +1,4 @@
-name: V59 OpaqueDepth Native ARM64 Vulkan
+name: V60 SDSWork Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -44,6 +44,7 @@ on:
       - 'native-v57/**'
       - 'native-v58/**'
       - 'native-v59/**'
+      - 'native-v60/**'
 permissions:
   contents: read
 jobs:
@@ -426,6 +427,7 @@ jobs:
           python3 native-v57/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v58/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v59/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v60/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -535,6 +537,10 @@ jobs:
           "$RUNNER_TEMP/v57-test"
           aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror native-v57/test.cpp -o "$RUNNER_TEMP/v57-arm-test"
           qemu-aarch64 "$RUNNER_TEMP/v57-arm-test"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v60/test.cpp -lz -o "$RUNNER_TEMP/v60-test"
+          "$RUNNER_TEMP/v60-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror -DM2V60_NO_ZLIB native-v60/test.cpp -o "$RUNNER_TEMP/v60-arm-test"
+          qemu-aarch64 "$RUNNER_TEMP/v60-arm-test"
           cd "$RUNNER_TEMP/v19"
           env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke build/host/bridge-test \
             D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native" LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
@@ -547,6 +553,22 @@ jobs:
           "$RUNNER_TEMP/v36-shader-lifetime"
           M2VK_VALIDATION=1 build/host/smoke
           MAFIA2RE_VULKAN_VALIDATION=1 build/host/bridge-test
+      - name: Experimental V58 and V59 depth regressions (not enabled by default)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cd "$RUNNER_TEMP/v19"
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$icd"
+          export VK_ICD_FILENAMES="$icd"
+          failed=0
+          M2VK_VALIDATION=1 M2VK_TEST_V58=1 build/host/smoke 2>&1 | tee "$GITHUB_WORKSPACE/output/V58-experimental-depth.txt" || failed=1
+          M2VK_VALIDATION=1 M2VK_TEST_V59=1 build/host/smoke 2>&1 | tee "$GITHUB_WORKSPACE/output/V59-experimental-depth.txt" || failed=1
+          if [ "$failed" -ne 0 ]; then
+            echo "::warning::Experimental early depth regression failed; new modes remain off by default. See experimental-depth logs."
+          fi
+          exit "$failed"
       - name: Test and compile renderer
         run: |
           cd "$RUNNER_TEMP/v19"
@@ -689,19 +711,21 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V59-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V60-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V59-OpaqueDepth.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V59-OpaqueDepth.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V60-SDSWork.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V60-SDSWork.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V59-OpaqueDepth
+          name: Mafia2-V60-SDSWork
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
-            output/V59-engine-symbols.txt
+            output/V58-experimental-depth.txt
+            output/V59-experimental-depth.txt
+            output/V60-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
