@@ -8,6 +8,8 @@ Grundlage ist V35 auf `performance/v20-final-aio` (`6d992d58a50161fc99511849e6b0
 - Der Host räumt Query-Zustände beim letzten Release auf und setzt sie nach erfolgreichem Issue zurück. Statistik-Atomics laufen nur bei aktiver Messung. Importaufrufe prüfen den Thunk-Bereich einmal und stellen nach dem Handler den Gastkontext wieder her. Der kompakte Dispatch-Pfad befüllt beide bereits vorhandenen Cache-Ebenen.
 - Bei erneuerten persistenten Uniform-Slots vergleicht der Renderer schmutzige 64-Byte-Bereiche registerweise. Er schreibt zusammenhängende geänderte 16-Byte-Register zurück und wechselt bei dichten Änderungen zum vollständigen Transfer. Vergleich und Tests arbeiten mit dem gepackten Layout einschließlich Integer-, Bool- und Padding-Bits. Der temporäre Vergleichsspeicher wird erst bei tatsächlicher Nutzung beschrieben.
 
+- Die D3D9-Bridge kopiert passende niedrigere Mip-Level, auch wenn Quell- und Zieltextur unterschiedlich lange Mip-Ketten haben. Nicht kompatible Formate, Layouts und Lock-Zustände werden vor der Kopie abgefangen. Ein gleiches GPU-residentes Mip verursacht keinen neuen Transfer. Ein Vulkan-Pixeltest prüft 0 Byte Transfer beim identischen Update und 32 Byte Transfer beim einzelnen geänderten 4×2-Mip.
+
 ## Diagnose und Vergleich
 
 Der Performance-Build startet ohne Frame-CSV und CPU-Sampling, sofern die vorhandenen Diagnosemarker und INI-Schalter aus sind. Für CPU-Sampling, Frame- und Pass-Daten die Datei `mafia2-vulkan-diagnostic-full.enable` im App-Dateiverzeichnis anlegen und das Spiel neu starten. Für den nächsten Performance-Lauf den Marker entfernen und bei separat aktiviertem `cpu_profile` den Wert auf `0` setzen.
@@ -31,7 +33,7 @@ Im ersten V35-CPU-Bericht fallen 400 der 4.002 Samples auf `f_00616960`. In den 
 
 ## Tests
 
-- Der native Vulkan-Smoke-Test testet automatische und vom Querystatus ausgelöste Offscreen-Submissions, Pixel-Readback und die einmalige Aufsummierung exakter Sample-Zahlen auf Lavapipe mit Validierung.
+- Der vollständige Vulkan- und D3D9-Bridge-Test läuft auf Lavapipe mit Validierung. Er prüft automatische und vom Querystatus ausgelöste Offscreen-Submissions, Pixel-Readback und die einmalige Aufsummierung exakter Sample-Zahlen.
 - Der CPU-Test prüft nicht signalisierte und verspätete Fences, Wiederverwendung einer Frame-Aufzeichnung und 4.096 zufällige Bytefolgen für den Uniform-Transfer. In der synthetischen Stichprobe mit zwei geänderten Registern je Update sinken die geschriebenen Nutzdaten von 524.160 auf 131.040 Byte. Daraus lässt sich keine Geräte-FPS ableiten.
 - Für den Gerätevergleich dieselbe Route, Kamera, Auflösung und Treiberversion mit gleicher Starttemperatur verwenden. Die 8,33-ms-Grenze, P95/P99, GPU-Last, RAM und Temperatur im vergleichbaren Abschnitt erfassen. Für die Bildfehler sind vergleichbare Aufnahmen und ein Validierungslog nötig.
 

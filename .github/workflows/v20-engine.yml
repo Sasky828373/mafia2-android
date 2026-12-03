@@ -424,16 +424,19 @@ jobs:
           git clone --depth 1 https://github.com/misyltoad/dxvk-native.git "$RUNNER_TEMP/dxvk-native"
           test -f "$RUNNER_TEMP/dxvk-native/include/native/directx/d3d9.h"
           test -f "$RUNNER_TEMP/dxvk-native/include/native/windows/windows.h"
-      - name: Verify native Vulkan query results with the software driver
+      - name: Verify native Vulkan and D3D9 rendering with the software driver
         run: |
           set -euo pipefail
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$RUNNER_TEMP/v19/src" native-v36/work_test.cpp -o "$RUNNER_TEMP/v36-work-test"
           "$RUNNER_TEMP/v36-work-test"
           cd "$RUNNER_TEMP/v19"
-          env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
+          env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke build/host/bridge-test \
+            D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native" LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
           icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
           test -n "$icd"
-          VK_DRIVER_FILES="$icd" M2VK_VALIDATION=1 build/host/smoke --occlusion
+          export VK_DRIVER_FILES="$icd"
+          M2VK_VALIDATION=1 build/host/smoke
+          MAFIA2RE_VULKAN_VALIDATION=1 build/host/bridge-test
       - name: Test and compile renderer
         run: |
           cd "$RUNNER_TEMP/v19"

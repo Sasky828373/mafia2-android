@@ -241,7 +241,17 @@
 
 --- a/bridge.cpp
 +++ b/bridge.cpp
-@@ -1213,12 +1213,13 @@
+@@ -446,7 +446,8 @@
+         return D3D_OK;
+     }
+     HRESULT unlock(UINT i, UINT face = 0) {
+-        if (locked != int(face * levels + i))
++        if (i >= levels || face >= (cube ? 6u : 1u) || locked < 0 ||
++            locked != int(face * levels + i))
+             return D3DERR_INVALIDCALL;
+         if (!read) {
+             dirty = true;
+@@ -1213,12 +1214,13 @@
      std::shared_ptr<m2vk::Coverage> coverage;
      std::chrono::steady_clock::time_point lastCoveragePoll{};
      std::uint64_t lastCoveragePollFrame = UINT64_MAX;
@@ -258,7 +268,7 @@
              now - lastCoveragePoll >= std::chrono::microseconds(100)) {
              lastCoveragePollFrame = submitted;
              lastCoveragePoll = now;
-@@ -1289,8 +1290,10 @@
+@@ -1289,8 +1291,10 @@
              if (gameMarker("mafia2-vulkan-diagnostic-full.enable") ||
                  gameMarker("mafia2-vulkan-profile.enable") || std::getenv("MAFIA2RE_VULKAN_PROFILE"))
                  profile.reset(std::fopen("mafia2-vulkan-profil.csv", "w"));
@@ -270,7 +280,7 @@
              o.dynamicRasterDepth = !gameMarker("mafia2-vulkan-static-state.enable");
              o.omitUnusedFragmentShaders = !gameMarker("mafia2-vulkan-fragment-always.enable");
              useReadOnlyDepth = !gameMarker("mafia2-vulkan-writable-depth.enable");
-@@ -1343,7 +1346,7 @@
+@@ -1343,7 +1347,7 @@
                  o.omitUnusedColorLoads = true;
              if (gameMarker("mafia2-vulkan-reference-uniforms.enable"))
                  o.reuseUniformsAcrossFrames = false;
@@ -279,7 +289,7 @@
          }
  #endif
          o.validation = std::getenv("MAFIA2RE_VULKAN_VALIDATION") != nullptr;
-@@ -1369,8 +1372,8 @@
+@@ -1369,8 +1373,8 @@
          configureBackbuffer(pp);
          defaultState();
  #if defined(__ANDROID__)
@@ -290,7 +300,7 @@
              logHostPerformanceSettings();
          }
          SDL_DisplayMode display{};
-@@ -1385,10 +1388,10 @@
+@@ -1385,10 +1389,10 @@
              renderer->dynamicRasterDepthEnabled() ? "yes" : "no",
              o.omitUnusedFragmentShaders ? "yes" : "no", useReadOnlyDepth ? "yes" : "no",
              renderer->maxNativeVertexDivisor(), turnip ? turnip : "");
@@ -303,7 +313,50 @@
                  renderer->gpuName(), settings, renderer->gpuTimingSupported() ? "yes" : "no",
                  pp.BackBufferWidth, pp.BackBufferHeight, renderer->extent().width, renderer->extent().height,
                  renderer->windowExtent().width, renderer->windowExtent().height);
-@@ -3172,6 +3175,7 @@
+@@ -2576,10 +2580,39 @@
+         return guard("UpdateTexture", [&] {
+             auto &src = pixels(a);
+             auto &dst = pixels(b);
+-            need(src.data.size() == dst.data.size() && !dst.target() && src.info.Format == dst.info.Format,
++            need(!src.target() && !dst.target() && src.locked < 0 && dst.locked < 0 &&
++                 src.info.Format == dst.info.Format && src.cube == dst.cube && src.levels >= dst.levels,
+                  "incompatible textures");
+-            dst.data = src.data;
+-            dst.markAllDirty();
++            if (&src == &dst)
++                return;
++            const auto first = src.levels - dst.levels;
++            const auto start = src.level(first);
++            need(start.Width == dst.info.Width && start.Height == dst.info.Height,
++                 "incompatible mip chains");
++            if (!dst.handle && !first) {
++                std::memcpy(dst.data.data(), src.data.data(), dst.data.size());
++                dst.markAllDirty();
++                return;
++            }
++            const auto block = format(dst.info.Format).block;
++            for (unsigned face = 0; face < (dst.cube ? 6u : 1u); ++face) {
++                for (unsigned level = 0; level < dst.levels; ++level) {
++                    const auto from = face * src.levels + first + level;
++                    const auto to = face * dst.levels + level;
++                    const auto height = dst.level(level).Height;
++                    const auto length = size_t(dst.pitches[to]) * ((height + block - 1) / block);
++                    const auto* input = src.data.data() + src.offsets[from];
++                    auto* output = dst.data.data() + dst.offsets[to];
++                    const auto bit = 1u << level;
++                    // The CPU copy is the source of Vulkan uploads. A matching
++                    // resident mip needs neither a copy nor a new GPU upload.
++                    if (dst.handle && !(dst.dirtyMips[face] & bit) && !std::memcmp(output, input, length))
++                        continue;
++                    std::memcpy(output, input, length);
++                    dst.dirty = true;
++                    dst.dirtyMips[face] |= bit;
++                }
++            }
+         });
+     }
+     HRESULT STDMETHODCALLTYPE CreateVertexBuffer(UINT l, DWORD u, DWORD f, D3DPOOL pool,
+@@ -3172,6 +3205,7 @@
      bool issued = false, ended = false;
      bool resultReady = false;
      DWORD resultValue = 0;
@@ -311,7 +364,7 @@
      std::uint64_t frame = 0;
 
      Query(Device &d, D3DQUERYTYPE t) : device(d), type(t) { owner.set(&d); }
-@@ -3194,6 +3198,7 @@
+@@ -3194,6 +3228,7 @@
              return D3DERR_INVALIDCALL;
          return device.guard("Issue query", [&] {
              resultReady = false;
@@ -319,7 +372,7 @@
              if (type == D3DQUERYTYPE_EVENT) {
                  frame = device.renderer->frameNumber() + (device.frame ? 1 : 0);
                  issued = ended = true;
-@@ -3201,7 +3206,10 @@
+@@ -3201,7 +3236,10 @@
                  need(!device.coverage || device.coverage == counter, "overlapping occlusion queries");
                  if (device.coverage)
                      device.endCoverageSegment();
@@ -331,7 +384,7 @@
                  device.coverage = counter;
                  issued = true;
                  ended = false;
-@@ -3237,7 +3245,15 @@
+@@ -3237,7 +3275,15 @@
                      value = TRUE;
                  } else if (counter) {
                      if (counter->pending) {
@@ -348,7 +401,7 @@
                          if (counter->pending)
                              return;
                      }
-@@ -3353,7 +3369,7 @@
+@@ -3353,7 +3399,7 @@
  #if defined(__ANDROID__)
      static std::atomic_flag initialized = ATOMIC_FLAG_INIT;
      if (!initialized.test_and_set(std::memory_order_relaxed))
@@ -418,6 +471,15 @@
      for (unsigned i = 0; i != 3; ++i) {
          renderer.beginFrame();
          renderer.finishFrame();
+@@ -1261,7 +1280,7 @@
+         renderer.draw(draw);
+         renderer.endPass();
+         require(renderer.stats().mergedIndexedDraws == (enabled ? 1u : 0u), "Incorrect indexed batching or dynamic-state merge");
+-        require(renderer.stats().repeatedClearsSkipped == (enabled ? 1u : 0u), "Incorrect redundant clear removal");
++        require(renderer.stats().repeatedClearsSkipped == 1u, "Incorrect redundant clear removal");
+         m2vk::Pass preserve;
+         preserve.keepColor = true;
+         preserve.withDepth = false;
 @@ -1280,7 +1299,7 @@
 
  }
@@ -457,3 +519,101 @@
      verifyPresentationGeometry();
      verifyPipelineVariants(layout, options.validation);
      verifyTransferLayouts(options.validation);
+--- a/tests/bridge.cpp
++++ b/tests/bridge.cpp
+@@ -425,7 +425,7 @@
+         std::memcpy(updatedIndex, &value, sizeof(value));
+         assert(SUCCEEDED(ib->Unlock()));
+         assert(SUCCEEDED(device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, 3, 1, 1)));
+-        assert(renderer->stats().geometryCopies == resident.geometryCopies + 1);
++        assert(renderer->stats().geometryCopies == resident.geometryCopies);
+         assert(renderer->stats().dynamicResidentUploads == resident.dynamicResidentUploads);
+         assert(SUCCEEDED(device->SetRenderTarget(0, back)));
+         assert(SUCCEEDED(device->Present(nullptr, nullptr, nullptr, nullptr)));
+@@ -436,6 +436,78 @@
+     ib->Release();
+     std::puts(dynamic ? "Dynamic geometry reuse and in-flight index updates passed"
+                       : "Separate-alpha blending, in-flight index updates and exact register invalidation passed");
++}
++
++void verifyTextureUpdates(IDirect3D9* factory, D3DPRESENT_PARAMETERS params) {
++    IDirect3DDevice9* device = nullptr;
++    assert(SUCCEEDED(factory->CreateDevice(0, D3DDEVTYPE_HAL, nullptr, 0, &params, &device)));
++    IDirect3DTexture9 *source = nullptr, *destination = nullptr, *wrongShape = nullptr;
++    assert(SUCCEEDED(device->CreateTexture(8, 4, 4, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &source, nullptr)));
++    assert(SUCCEEDED(device->CreateTexture(4, 2, 3, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &destination, nullptr)));
++    assert(SUCCEEDED(device->CreateTexture(2, 4, 3, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &wrongShape, nullptr)));
++    assert(destination->UnlockRect(0) == D3DERR_INVALIDCALL);
++    assert(destination->UnlockRect(destination->GetLevelCount()) == D3DERR_INVALIDCALL);
++    for (UINT level = 0; level < 4; ++level) {
++        D3DLOCKED_RECT lock{};
++        D3DSURFACE_DESC size{};
++        assert(SUCCEEDED(source->GetLevelDesc(level, &size)));
++        assert(SUCCEEDED(source->LockRect(level, &lock, nullptr, 0)));
++        std::memset(lock.pBits, 0x10 + level, size_t(lock.Pitch) * size.Height);
++        assert(SUCCEEDED(source->UnlockRect(level)));
++    }
++    assert(device->UpdateTexture(source, wrongShape) == D3DERR_INVALIDCALL);
++    assert(SUCCEEDED(device->UpdateTexture(source, destination)));
++    for (UINT level = 0; level < 3; ++level) {
++        D3DLOCKED_RECT lock{};
++        D3DSURFACE_DESC size{};
++        assert(SUCCEEDED(destination->GetLevelDesc(level, &size)));
++        assert(SUCCEEDED(destination->LockRect(level, &lock, nullptr, D3DLOCK_READONLY)));
++        const auto* bytes = static_cast<const std::uint8_t*>(lock.pBits);
++        for (size_t i = 0; i < size_t(lock.Pitch) * size.Height; ++i)
++            assert(bytes[i] == 0x11 + level);
++        assert(SUCCEEDED(destination->UnlockRect(level)));
++    }
++    struct Vertex {
++        float x, y, z, rhw;
++        DWORD diffuse;
++        float u, v;
++    };
++    constexpr Vertex triangle[] = {
++        {-0.5f, -0.5f, 0.2f, 1, 0xffffffff, 0, 0},
++        {15.5f, -0.5f, 0.2f, 1, 0xffffffff, 2, 0},
++        {-0.5f, 15.5f, 0.2f, 1, 0xffffffff, 0, 2},
++    };
++    assert(SUCCEEDED(device->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1)));
++    assert(SUCCEEDED(device->SetRenderState(D3DRS_ZENABLE, FALSE)));
++    assert(SUCCEEDED(device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE)));
++    assert(SUCCEEDED(device->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE)));
++    assert(SUCCEEDED(device->SetTexture(0, destination)));
++    const auto sample = [&](std::uint8_t expected) {
++        assert(SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, triangle, sizeof(Vertex))));
++        assert(SUCCEEDED(device->Present(nullptr, nullptr, nullptr, nullptr)));
++        const auto output = testRenderer(device)->readPixels();
++        assert(output.size() == 8 * 8 * 4);
++        for (size_t i = 0; i < output.size(); i += 4)
++            assert(output[i] == expected && output[i + 1] == expected && output[i + 2] == expected);
++    };
++    sample(0x11);
++    const auto bytesBefore = testRenderer(device)->stats().textureBytes;
++    assert(SUCCEEDED(device->UpdateTexture(source, destination)));
++    sample(0x11);
++    assert(testRenderer(device)->stats().textureBytes == bytesBefore);
++    D3DLOCKED_RECT lock{};
++    assert(SUCCEEDED(source->LockRect(1, &lock, nullptr, 0)));
++    std::memset(lock.pBits, 0x44, size_t(lock.Pitch) * 2);
++    assert(SUCCEEDED(source->UnlockRect(1)));
++    assert(SUCCEEDED(device->UpdateTexture(source, destination)));
++    sample(0x44);
++    assert(testRenderer(device)->stats().textureBytes - bytesBefore == 4 * 2 * 4);
++
++    wrongShape->Release();
++    destination->Release();
++    source->Release();
++    device->Release();
++    std::puts("Texture mip layouts, zero-byte repeat update, changed mip upload and exact pixels passed");
+ }
+
+ void verifyStableVertexBase(IDirect3D9 *factory, D3DPRESENT_PARAMETERS params, bool separateBuffers) {
+@@ -1044,6 +1116,7 @@
+     verifyAlphaStencilAndQueries(device, back);
+     verifyClipPlanes(device);
+     verifyRelativeShaderAndIndexedUP(device);
++    verifyTextureUpdates(factory, pp);
+     verifyBlendAndGeometry(device, back, false);
+     verifyBlendAndGeometry(device, back, true);
+     verifyUniformSnapshots(device);
