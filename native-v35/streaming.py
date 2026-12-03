@@ -128,52 +128,32 @@ inline Result run(Cursor c, std::uint8_t* out, std::size_t space,
 
 def host():
     p="src/native/d3d9.cpp"
-    # Reset old not-ready state when the query is reissued. A completed
-    # query must never be reported pending just because its earlier issue was.
+    # V22 already merged the map locks and reset QueryState on BEGIN.
+    # Preserve that implementation; reset pending state on END too.
     edit(p,'''    if (!(flags & D3DISSUE_BEGIN) || q->GetType() != D3DQUERYTYPE_OCCLUSION) return;
     std::lock_guard<std::mutex> lock(g_query_mutex);
-    g_queries[q].faked = g_rt_is_occlusion && SkipOcclusionPass();''','''    if (!(flags & (D3DISSUE_BEGIN | D3DISSUE_END)) || q->GetType() != D3DQUERYTYPE_OCCLUSION) return;
+    auto& state = g_queries[q];
+    state = QueryState{};
+    state.faked = g_rt_is_occlusion && SkipOcclusionPass();''','''    if (!(flags & (D3DISSUE_BEGIN | D3DISSUE_END)) || q->GetType() != D3DQUERYTYPE_OCCLUSION) return;
     std::lock_guard<std::mutex> lock(g_query_mutex);
     auto& state = g_queries[q];
     state.miss_frame = ~0ull;
     state.misses_this_frame = 0;
     if (flags & D3DISSUE_BEGIN)
         state.faked = g_rt_is_occlusion && SkipOcclusionPass();''')
-    # Combine the two common-case map locks. At regular intervals ask
-    # for the real result rather than creating a self-inflicted 64-call spin.
-    edit(p,'''    QueryState* st = nullptr;
-    if (type == D3DQUERYTYPE_OCCLUSION) {
+    # Periodically ask for a real result, instead of hiding a completed
+    # query behind the original 64-call negative cache.
+    edit(p,'''        if (occ_honest && repoll_cache && state.miss_frame == frame && state.misses_this_frame < 64) {''','''        if (occ_honest && repoll_cache && !(flags & D3DGETDATA_FLUSH) &&
+            state.miss_frame == frame && state.misses_this_frame < 64 &&
+            (state.misses_this_frame & 7u) != 0) {''')
+    edit(p,'''    if (spinning && Arg(c, 1) && Arg(c, 2) >= 4) {''','''    if (r == S_OK && type == D3DQUERYTYPE_OCCLUSION) {
         std::lock_guard<std::mutex> lock(g_query_mutex);
-        st = &g_queries[q];  // node-based map: the pointer stays valid
-        if (st->faked) {
-            if (Arg(c, 1) && Arg(c, 2) >= 4) W32(Arg(c, 1), 1000u);
-            Return(c, 0, 4);
-            return;
-        }
-    }''','''    QueryState* st = nullptr;''')
-    edit(p,'''    if (occ_honest && st && repoll_cache) {
-        std::lock_guard<std::mutex> lock(g_query_mutex);
-        const uint64_t frame = g_frames.load(std::memory_order_relaxed);
-        if (st->miss_frame == frame && st->misses_this_frame < 64) {''','''    if (type == D3DQUERYTYPE_OCCLUSION) {
-        std::lock_guard<std::mutex> lock(g_query_mutex);
-        st = &g_queries[q];
-        if (st->faked) {
-            if (Arg(c, 1) && Arg(c, 2) >= 4) W32(Arg(c, 1), 1000u);
-            Return(c, 0, 4);
-            return;
-        }
-        const uint64_t frame = g_frames.load(std::memory_order_relaxed);
-        if (occ_honest && repoll_cache && !(flags & D3DGETDATA_FLUSH) &&
-            st->miss_frame == frame && st->misses_this_frame < 64 &&
-            (st->misses_this_frame & 7u) != 0) {''')
-    edit(p,'''    if (spinning && Arg(c, 1) && Arg(c, 2) >= 4) {''','''    if (r == S_OK && st) {
-        std::lock_guard<std::mutex> lock(g_query_mutex);
-        st->miss_frame = ~0ull;
-        st->misses_this_frame = 0;
+        auto& state = g_queries[q];
+        state.miss_frame = ~0ull;
+        state.misses_this_frame = 0;
     }
     if (spinning && Arg(c, 1) && Arg(c, 2) >= 4) {''')
-    # Preserve the old bounded anti-hang behavior for exceptional pending
-    # queries; ordinary ready results now clear the pending cache.
+    # Retain the existing exceptional anti-hang fallback.
     p="src/native/m2_imports.cpp"
     edit(p,'''    if (n) memmove(native::Ptr<void>(dst), native::Ptr<void>(src), n);''','''    if (n && dst != src) {
         auto* d = native::Ptr<void>(dst);
@@ -242,7 +222,8 @@ extern "C" int Gate_Inflate35(Ctx* c) {
         m=needle.search(s)
         if m:
             hits.append(f)
-            f.write_text(s[:m.end()]+'\n    { extern int Gate_Inflate35(Ctx*); if (Gate_Inflate35(c)) return; }\n'+s[m.end():])
+            if 'if (Gate_Inflate35(c)) return;' not in s[m.end():m.end()+256]:
+                f.write_text(s[:m.end()]+'\n    { extern int Gate_Inflate35(Ctx*); if (Gate_Inflate35(c)) return; }\n'+s[m.end():])
     if len(hits)!=1:
         raise RuntimeError(f"V35 expected one inflate_fast function, got {hits}")
     print("V35 host: real query repoll and invalidation, disjoint memory copies, optional native inflate gate")
