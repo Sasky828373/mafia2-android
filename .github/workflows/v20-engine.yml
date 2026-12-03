@@ -1,4 +1,4 @@
-name: V47 NativeBindings Native ARM64 Vulkan
+name: V48 NativeWork Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -32,6 +32,7 @@ on:
       - 'native-v45/**'
       - 'native-v46/**'
       - 'native-v47/**'
+      - 'native-v48/**'
 permissions:
   contents: read
 jobs:
@@ -402,6 +403,7 @@ jobs:
           python3 native-v45/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v46/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v47/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v48/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -631,17 +633,17 @@ jobs:
           python3 native-v20/package-engine.py "$RUNNER_TEMP/renderer-unsigned.apk" build/android/arm64-v8a/libmain.so "$RUNNER_TEMP/v20-unsigned.apk"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V47-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V48-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V47-NativeBindings.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V47-NativeBindings.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V48-NativeWork.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V48-NativeWork.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V47-NativeBindings
+          name: Mafia2-V48-NativeWork
           path: |
             output/*.apk
-            output/V47-engine-symbols.txt
+            output/V48-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
