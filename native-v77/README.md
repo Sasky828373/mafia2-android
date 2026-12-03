@@ -1,0 +1,3 @@
+# V77 TextureScan
+
+Check first and last changed rows before inspecting the interior. If their changed columns already span the full width, no interior column comparisons are necessary. Otherwise the existing exact prefix/suffix search expands the bounds over all remaining rows. Applies to 4-byte pixels and 8/16-byte compressed blocks through the shared V68 helper. Identical rectangle, unchanged transfer bytes, synchronization and image quality. Sparse patterns may see no benefit or modest overhead from reordered comparisons. Local x86-64 ASan/UBSan test: 50,000 randomized exact rectangles and byte reconstruction cases passed. CI adds host and ARM64 QEMU checks and retains Vulkan pixel regressions. Real game CPU/GPU usage and FPS not measured.
