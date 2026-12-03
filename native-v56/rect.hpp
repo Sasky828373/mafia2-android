@@ -2,23 +2,13 @@
 #include <cstddef>
 #include <cstring>
 #include "v67_scan.hpp"
+#include "v68_rect.hpp"
 namespace m2vk::work {
 struct ChangedRect { std::size_t x=0,y=0,width=0,height=0; };
 inline ChangedRect changedRect4(const unsigned char* old,const unsigned char* next,
                                 std::size_t width,std::size_t height) {
-    const auto pitch=width*4;
-    std::size_t top=0,bottom=height;
-    while(top<height && !std::memcmp(old+top*pitch,next+top*pitch,pitch))++top;
-    if(top==height)return {};
-    while(bottom>top+1 && !std::memcmp(old+(bottom-1)*pitch,next+(bottom-1)*pitch,pitch))--bottom;
-    std::size_t left=width,right=0;
-    for(auto y=top;y<bottom && (left || right<width);++y) {
-        const auto* a=old+y*pitch;
-        const auto* b=next+y*pitch;
-        left=firstChangedUnit(a,b,left,4);
-        right=lastChangedUnit(a,b,right,width,4);
-    }
-    return {left,top,right-left,bottom-top};
+    const auto r=scanRect(old,next,width,height,4);
+    return {r.x,r.y,r.width,r.height};
 }
 inline void copyRows(unsigned char* dst,std::size_t dstPitch,const unsigned char* src,
                      std::size_t srcPitch,std::size_t rowBytes,std::size_t rows) {

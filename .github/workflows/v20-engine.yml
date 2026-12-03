@@ -1,4 +1,4 @@
-name: V67 ExactScan Native ARM64 Vulkan
+name: V68 RowScan Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -52,6 +52,7 @@ on:
       - 'native-v65/**'
       - 'native-v66/**'
       - 'native-v67/**'
+      - 'native-v68/**'
 permissions:
   contents: read
 jobs:
@@ -125,7 +126,7 @@ jobs:
             curl -fsSL --retry 3 https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip -o "$RUNNER_TEMP/ghidra.zip"
             unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
           fi
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          bash native-v68/install_sdk.sh ndk
       - name: Save public Ghidra distribution
         if: steps.ghidra-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -305,7 +306,7 @@ jobs:
           python3 -m py_compile native-v23/efficiency.py
           python3 native-v23/efficiency.py tune
           cc="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-          if [[ ! -x "$cc" ]]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"; fi
+          if [[ ! -x "$cc" ]]; then bash native-v68/install_sdk.sh ndk; fi
           tune=cortex-a76
           for candidate in oryon-1 oryon; do
             if printf 'int f(int x){return x+1;}\n' | "$cc" -x c - -march=armv8.2-a+rcpc -mtune="$candidate" -Werror -c -o "$RUNNER_TEMP/arm-tune.o" > "$RUNNER_TEMP/tune-probe.log" 2>&1; then
@@ -442,11 +443,13 @@ jobs:
           python3 native-v65/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v66/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v67/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v68/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev cmake ninja-build mesa-vulkan-drivers vulkan-validationlayers spirv-tools zlib1g-dev qemu-user g++-aarch64-linux-gnu
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.0"
+          bash native-v68/install_sdk.sh ndk
+          bash native-v68/install_sdk.sh build-tools
       - name: Restore public SPIRV build
         id: spirv-cache
         uses: actions/cache@v4
@@ -543,13 +546,13 @@ jobs:
           "$RUNNER_TEMP/v55-test"
           aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror native-v55/test.cpp -o "$RUNNER_TEMP/v55-arm-test"
           qemu-aarch64 "$RUNNER_TEMP/v55-arm-test"
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I native-v67 native-v56/test.cpp -o "$RUNNER_TEMP/v56-test"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I native-v67 -I native-v68 native-v56/test.cpp -o "$RUNNER_TEMP/v56-test"
           "$RUNNER_TEMP/v56-test"
-          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror -I native-v67 native-v56/test.cpp -o "$RUNNER_TEMP/v56-arm-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror -I native-v67 -I native-v68 native-v56/test.cpp -o "$RUNNER_TEMP/v56-arm-test"
           qemu-aarch64 "$RUNNER_TEMP/v56-arm-test"
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I native-v67 native-v57/test.cpp -o "$RUNNER_TEMP/v57-test"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I native-v67 -I native-v68 native-v57/test.cpp -o "$RUNNER_TEMP/v57-test"
           "$RUNNER_TEMP/v57-test"
-          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror -I native-v67 native-v57/test.cpp -o "$RUNNER_TEMP/v57-arm-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror -I native-v67 -I native-v68 native-v57/test.cpp -o "$RUNNER_TEMP/v57-arm-test"
           qemu-aarch64 "$RUNNER_TEMP/v57-arm-test"
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v60/test.cpp -lz -o "$RUNNER_TEMP/v60-test"
           "$RUNNER_TEMP/v60-test"
@@ -567,6 +570,10 @@ jobs:
           "$RUNNER_TEMP/v67-test"
           aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror native-v67/test.cpp -o "$RUNNER_TEMP/v67-arm-test"
           qemu-aarch64 "$RUNNER_TEMP/v67-arm-test"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I native-v67 native-v68/test.cpp -o "$RUNNER_TEMP/v68-test"
+          "$RUNNER_TEMP/v68-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror -I native-v67 native-v68/test.cpp -o "$RUNNER_TEMP/v68-arm-test"
+          qemu-aarch64 "$RUNNER_TEMP/v68-arm-test"
           cd "$RUNNER_TEMP/v19"
           env -u SPIRV_OPT_ROOT -u SPIRV_OPT_BUILD make -j4 build/host/smoke build/host/bridge-test \
             D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native" LDLIBS="-ldl -lm -pthread -lSPIRV-Tools-opt -lSPIRV-Tools"
@@ -743,21 +750,21 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V67-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V68-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V67-ExactScan.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V67-ExactScan.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V68-RowScan.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V68-RowScan.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V67-ExactScan
+          name: Mafia2-V68-RowScan
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V67-engine-symbols.txt
+            output/V68-engine-symbols.txt
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
