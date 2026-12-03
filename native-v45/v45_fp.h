@@ -91,6 +91,15 @@ static inline double V45_RecompLoadF80(uint32_t a) {
     return V45_decode80(m,se);
 }
 static inline void V45_RecompStoreF80(uint32_t a,double v) {
+    // V45 CI detected a special-value representation mismatch (infinity).
+    // Only the verified ordinary finite-normal encoding uses the fast path.
+    // Preserve the original routine for zeros, subnormals, infinities and NaNs.
+    uint64_t bits;memcpy(&bits,&v,8);
+    const unsigned exponent=(unsigned)((bits>>52)&2047u);
+    if(!exponent || exponent==2047u) {
+        RecompStoreF80(a,v);
+        return;
+    }
     uint64_t m;uint16_t se;
     V45_encode80(v,&m,&se);
     W64(a,m);W16(a+8,se);

@@ -42,7 +42,14 @@ int main(void) {
             cases+=2;
             memset(bytes,0xa5,sizeof(bytes));
             RecompStoreF80(8,v);V45_RecompStoreF80(32,v);
-            check(!memcmp(bytes+8,bytes+32,10),"store80",i);
+            if(memcmp(bytes+8,bytes+32,10)) {
+                fprintf(stderr,"V45 store80 hostmode=%u trial=%u value=%a reference=",mode,i,v);
+                for(unsigned j=0;j<10;++j)fprintf(stderr,"%02x",(unsigned)bytes[8+j]);
+                fprintf(stderr," native=");
+                for(unsigned j=0;j<10;++j)fprintf(stderr,"%02x",(unsigned)bytes[32+j]);
+                fputc('\n',stderr);
+                return 1;
+            }
             check(bytes[7]==0xa5&&bytes[18]==0xa5&&bytes[31]==0xa5&&bytes[42]==0xa5,"guard80",i);
             check(same(RecompLoadF80(8),V45_RecompLoadF80(8)),"canonical load80",i);
             cases+=3;
