@@ -13,8 +13,12 @@ def host(root):
     p=root/"src/native/m2_imports.cpp"
     shutil.copyfile(HERE/"work.hpp",p.parent/"v51_work.hpp")
     edit(p,'#include <mutex>','#include <mutex>\n#include "v51_work.hpp"')
-    edit(p,'    if (n) memmove(native::Ptr<void>(dst), native::Ptr<void>(src), n);',
-           '    if (n) m2v51::move(native::Ptr<void>(dst), native::Ptr<void>(src), n);')
+    # V35 already split nonoverlapping copies from memmove.
+    # Preserve that large-copy path; only use the new helper for small sizes.
+    edit(p,'''        if (distance >= n) std::memcpy(d, s, n);
+        else std::memmove(d, s, n);''','''        if (n <= 64) m2v51::move(d, s, n);
+        else if (distance >= n) std::memcpy(d, s, n);
+        else std::memmove(d, s, n);''')
     p=root/"src/native/d3d9.cpp"
     edit(p,'#include "v37_query_cache.hpp"','#include "v37_query_cache.hpp"\n#include "v51_work.hpp"')
     edit(p,'std::map<std::pair<void*, uint32_t>, Shadow> g_shadows;  // (object, subresource) -> shadow',
