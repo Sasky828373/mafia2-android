@@ -20,9 +20,12 @@ def host(root):
     }
 """
     compact="    if (g_compact_hash) {\n"
-    if s.count(secondary)!=1 or s.count(compact)!=1 or s.index(secondary)<s.index(compact):
-        raise RuntimeError("V83 dispatch secondary/compact order differs")
-    s=s.replace(secondary,"").replace(compact,secondary+compact)
+    if s.count(secondary)!=1 or s.count(compact)!=1:
+        raise RuntimeError("V83 dispatch secondary/compact anchors differ")
+    # V29 replaces the first hash walk, which is already AFTER V21's
+    # secondary lookup. Move the lookup only if a source variant needs it.
+    if s.index(secondary)>s.index(compact):
+        s=s.replace(secondary,"").replace(compact,secondary+compact)
     old="""                if (off == intptr_t(int32_t(off)))
                     hot[hi] = (uint64_t(target) << 32) | uint32_t(int32_t(off));"""
     new="""                if (off == intptr_t(int32_t(off))) {
