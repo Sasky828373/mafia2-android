@@ -45,6 +45,13 @@ inline std::size_t uploadRegisterDeltaV37(std::uint8_t* gpu, std::uint8_t* shado
     };
     if (!bytes || !std::memcmp(shadow, next, bytes)) return 0;
     for (std::size_t line = 0; line < bytes; line += 64) {
+        // Exact 256-byte comparisons skip four unchanged register groups.
+        // Keep short blocks and every dirty group on the original path.
+        if (bytes >= 512 && !(line & 255u) && bytes - line >= 256 &&
+            !std::memcmp(shadow + line, next + line, 256)) {
+            line += 192;
+            continue;
+        }
         const auto length = std::min<std::size_t>(64, bytes - line);
         unsigned mask = 0;
         if (length == 64) {
