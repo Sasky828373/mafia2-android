@@ -1,0 +1,5 @@
+# V87 TextureLocks
+
+Extends V53's byte-exact unchanged writable texture lock detection from 64 KiB to 2 MiB when mafia2-vulkan-v87-large-texture-locks.enable is present before launch. The default 64 KiB per-lock limit remains. A process-wide 8 MiB reservation cap covers simultaneous snapshots, not allocator overhead. Snapshots are released at unlock/destruction; allocation failure or budget exhaustion uses the original dirty/upload path. Preserve the existing clean/uploaded/read-only/DISCARD/NOOVERWRITE gates, whole-mip comparisons, graphics-reference gates and dirty tracking. No GPU readback or changed graphics settings. Large snapshots add CPU reads/copies for changed textures; enable only for A/B profiling. No game speed or GPU-load claim.
+
+Actual local x86-64 g++ C++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie -pthread test passed: 20000 randomized exact comparison cases, copy/move accounting, 2 MiB snapshots, 8 MiB cap and eight concurrent workers. ASan/UBSan do not establish race freedom. Full private renderer integration, ARM64 and Vulkan tests pending; CI intentionally skipped.
