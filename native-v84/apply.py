@@ -57,8 +57,10 @@ def renderer(root):
             } else if (validator.Validate(cached)) {''')
     edit(p,"optimizedSuccessfully && !words.empty() && words.size() < original.codeSize / sizeof(std::uint32_t)",
            "optimizedSuccessfully && work::acceptShaderV84(original.codeSize / sizeof(std::uint32_t),words.size(),performanceShaderMode)")
-    edit(p,"words.size() >= original.codeSize / sizeof(std::uint32_t) &&",
-           "!work::acceptShaderV84(original.codeSize / sizeof(std::uint32_t),words.size(),performanceShaderMode) &&")
+    edit(p,'''        if (optimizedSuccessfully && !words.empty() &&
+            words.size() >= original.codeSize / sizeof(std::uint32_t) &&''',
+           '''        if (optimizedSuccessfully && !words.empty() &&
+            !work::acceptShaderV84(original.codeSize / sizeof(std::uint32_t),words.size(),performanceShaderMode) &&''')
     edit(root/"bridge.cpp","Mafia2 Vulkan V83 NativeWork","Mafia2 Vulkan V84 ShaderWork",2)
     print("V84: optional bounded shader size relaxation; no-op cache avoids byte copy")
 if __name__=="__main__":
