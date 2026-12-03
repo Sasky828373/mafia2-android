@@ -1,0 +1,5 @@
+# V75 TransferRegions
+
+Preserve up to four exact disjoint render-target copy records per face instead of two; compact nonoverlapping survivors before inserting a new record. Existing source revision checks, destination invalidation, copy/filter/rectangle checks, and barriers remain intact. Reference marker: mafia2-vulkan-v75-reference-regions.enable (original two-record policy). The existing graphics-reference mode disables the extension.
+
+Mandatory Vulkan regression compares two-record versus four-record mode with exact readback pixels, checks a real cache skip for the four-region case, and verifies source-revision and overlap invalidation. The existing V54/V65 tests are retained. The renderer is obtained from a private CI input archive, so this patch has not been built or run locally against the full renderer. No measured game FPS, GPU utilization or heat improvement. Additional two snapshot records per face cost memory; benefit requires actual repeated copies over three or four disjoint regions.
