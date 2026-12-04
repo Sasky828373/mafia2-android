@@ -1,0 +1,38 @@
+name: Quick source and PGO regressions (no secrets)
+on:
+  push:
+    branches:
+      - performance/v20-final-aio
+      - performance/v147-fork-transfer
+    paths:
+      - native-v134/**
+      - native-v143/**
+      - native-v144/**
+      - native-v145/**
+      - native-v146/**
+      - native-v147/**
+      - .github/workflows/quick-ci.yml
+  pull_request:
+    branches:
+      - performance/v20-final-aio
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python source validation and PGO profile identity
+        run: |
+          python3 -m py_compile native-v134/pgo.py native-v143/apply.py native-v144/apply.py native-v145/apply.py native-v146/apply.py native-v147/apply.py
+          python3 native-v134/pgo.py --self-test
+      - name: Guarded drawing policies
+        run: |
+          set -euo pipefail
+          for ver in 144 145 147; do
+            c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "native-v${ver}/test.cpp" -o "/tmp/v${ver}-test"
+            "/tmp/v${ver}-test"
+          done
+          bash -n native-v144/QuietAB.sh
