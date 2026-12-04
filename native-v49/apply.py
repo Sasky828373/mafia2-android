@@ -16,6 +16,9 @@ def host(root):
     if (access("mafia2-gfx-sysmem.enable", F_OK)==0) {
         setenv("TU_DEBUG","sysmem,noubwc",1);
         Log("V49 graphics comparison: Turnip sysmem,noubwc requested");
+    } else if (access("mafia2-gfx-sysmem-only.enable", F_OK)==0) {
+        setenv("TU_DEBUG","sysmem",1);
+        Log("V49 graphics comparison: Turnip sysmem only requested");
     } else if (access("mafia2-gfx-noubwc.enable", F_OK)==0) {
         setenv("TU_DEBUG","noubwc",1);
         Log("V49 graphics comparison: Turnip noubwc requested");
