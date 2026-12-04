@@ -39,12 +39,12 @@ def enter(s,pattern,statement):
     at=matches[0].end()
     return s[:at]+"\n    "+statement+s[at:]
 def assignment(s,name,required=True):
-    p=r'(?<![\w.])'+re.escape(name)+r'\s*=\s*([^;]+);'
-    # Match option assignments (and their member initializers), not ==.
-    p=r'(?<![\w.])'+re.escape(name)+r'\s*=(?!=)\s*([^;]+);'
-    result,n=re.subn(p,lambda m:f"{name} = !{QUIET} && ({m.group(1)});",s)
+    # Only complete standalone statements. Never rewrite a grouped member declaration.
+    p=r'(?m)^([ \t]*)'+re.escape(name)+r'\s*=(?!=)\s*([^;]+);'
+    result,n=re.subn(p,lambda m:f"{m.group(1)}{name} = !{QUIET} && ({m.group(2)});",s)
     if required and not n:raise RuntimeError("V117 missing assignment "+name)
     return result
+
 def host(root):
     d=root/"src/native"
     shutil.copyfile(HERE/"quiet.hpp",d/"v117_quiet.hpp")
