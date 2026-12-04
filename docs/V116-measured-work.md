@@ -1,0 +1,15 @@
+# V116 UniformWork — device-driven priorities
+Parent 5da24a9fcbd83641269981eca0e3f7adaec08892. User requested retaining current in-game graphics settings. Do not edit INI quality, FPS, resolution, TU_DEBUG, or PhysX fidelity.
+## V112 device evidence (2026-12-04)
+- Startup intervals at frames 2080–7104: CPU render thread 5.26–7.29 ms/frame; GPU 6.24–6.45 ms/frame; uniform writes 781.7–1252.8 KiB/frame; descriptor binds 983–1629/frame; ~122–228 query GetData calls/frame; approximately 24–25 depth passes/frame.
+- In the sampled pass CSV from frame >=896 (546 distinct sampled pass frame IDs), target 15 totals 1.956 ms per sampled frame, target 126 totals 1.846 ms, target 135 totals 1.443 ms. Timings may overlap. Target 126 has ~140 query draws and 375 KiB of uniforms per pass. Target 135 has several passes with color write mask zero, requiring investigation rather than blindly omitting attachments. Program IDs are runtime-local.
+- Mip shadow hits are zero and ordinary texture upload traffic is near zero after load. Prior proposed sparse-mip experiment is deferred.
+- V112 reports sysmem, actual UBWC use unconfirmed; diagnostics enable the native sampling profiler despite ini cpu_profile=0. Thermal status rose to 1. The log shows intentional game quality settings; preserve them.
+## Changes
+- Track the initialized byte prefix of every persistent uniform slot. For a different-layout replacement, use existing exact byte delta kernels when completed slot, known sufficient initialized bytes, and CPU-readable shadow or host-cached allocation. Same-layout paths and all epoch/generation rules unchanged. Full pack and copy remains fallback, and strict reference disables new delta path.
+- Match literal-containing shader constants directly against register spans and final literal overlays; preserve boolean normalization, missing-register zeroes and duplicate-overlay order. Fall back to the original scratch pack for unsupported literal ordering or bounds. No shader code or floating point precision change.
+- Write normalized bool vec4 once instead of zeroing then overwriting its first word. Only zero missing trailing registers.
+- New diagnostic path cross-layout-V116 counts actual logical/written bytes. 100,000 standalone randomized cases in CI. Existing software Vulkan regression remains mandatory.
+## Limits and next device A/B
+Example: if 16 of 64 registers changed, only 256 of 1024 bytes need to be written in the new eligible path (75% fewer writes in that case, not a measured device-wide reduction). Different shader layouts can have unrelated data; benefit depends on actual slot traffic.
+V112 logs show query volume and GPU render targets, but do not prove that visibility results, depth writes or color passes can be discarded. Keep early-depth, depth-vertex, batching and alternate submission modes isolated; use existing tools/gpu_work_ab.sh for same-scene comparison. Prioritize depth-vertex, batch, demand-submit and shader tests; retain actual image comparisons and 120 FPS. No new GPU-pass skipping enabled here. Full manual audit and device validation remain incomplete.
