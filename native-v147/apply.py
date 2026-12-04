@@ -37,19 +37,23 @@ def renderer(root):
     ):
         if proof not in s:
             raise RuntimeError("V147 bridge reference or rollback proof missing: "+proof)
+    # V48, not V39, owns the effective cumulative assignment.
+    # Normal V48 already enables strict read-only Early-Z. Preserve that
+    # behavior, including the legacy/reference overrides, and add A/B veto.
     s=edit(s,
-        'o.strictEarlyReadDepth = gameMarker("mafia2-vulkan-v39-early-read-depth.enable");',
-        '''o.strictEarlyReadDepth = m2v147::enableReadDepth(
-                gameMarker("mafia2-vulkan-v39-early-read-depth.enable"),
-                m2v144::candidate(true,
-                    gameMarker("mafia2-gfx-reference.enable"),
-                    gameMarker("mafia2-v144-baseline.enable"),
-                    gameMarker("mafia2-v147-no-read-depth.enable")),
-                gameMarker("mafia2-gfx-reference.enable"));''')
+        '''o.strictEarlyReadDepth =
+                !gameMarker("mafia2-vulkan-v48-reference-depth.enable") &&
+                (!gameMarker("mafia2-vulkan-v24-fast.enable") ||
+                 gameMarker("mafia2-vulkan-v39-early-read-depth.enable"));''',
+        '''o.strictEarlyReadDepth =
+                !gameMarker("mafia2-v147-no-read-depth.enable") &&
+                !gameMarker("mafia2-vulkan-v48-reference-depth.enable") &&
+                (!gameMarker("mafia2-vulkan-v24-fast.enable") ||
+                 gameMarker("mafia2-vulkan-v39-early-read-depth.enable"));''')
     s=edit(s,"Mafia2 Vulkan V146 HostPGO","Mafia2 Vulkan V147 EarlyZ",2)
     shutil.copyfile(HERE/"policy.hpp",root/"src/v147_policy.hpp")
     p.write_text('#include "src/v147_policy.hpp"\n'+s)
-    print("V147: experimental read-only Early-Z enabled with reference + baseline rollback")
+    print("V147: V48 read-only Early-Z preserved with independent A/B veto")
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("component",choices=("renderer",))

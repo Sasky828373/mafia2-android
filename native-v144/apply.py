@@ -37,22 +37,16 @@ def renderer(root):
                     gameMarker("mafia2-v144-no-submit.enable")));''')
     s=edit(s,"Mafia2 Vulkan V143 PoolBatch","Mafia2 Vulkan V144 HighImpact",2)
     p.write_text('#include "src/v144_policy.hpp"\n'+s)
-    p=root/"src/renderer.cpp"
-    s=p.read_text()
+    # V106 deliberately removed the duplicated optimizer recipe from V93.
+    # Do NOT re-register it or default to relaxed shader-size admission.
+    # Keep the original validated shader path and explicit V93/V84 markers.
+    s=(root/"src/renderer.cpp").read_text()
     for proof in ("optimizer.RegisterPerformancePasses(true);",
-                  "spvOptimizerOptionsSetPreserveBindings(opts,true);",
-                  "spvOptimizerOptionsSetPreserveSpecConstants(opts,true);",
-                  "optimizedSuccessfully=validator.Validate(words);"):
-        if proof not in s:raise RuntimeError("V144 shader proof missing: "+proof)
-    s=edit(s,'marker("mafia2-vulkan-v93-performance-passes.enable"));',
-        '''m2v144::performanceShader(true,marker("mafia2-gfx-reference.enable"),
-                    marker("mafia2-v144-baseline.enable"),
-                    marker("mafia2-v144-no-shader.enable"),
-                    marker("mafia2-vulkan-v84-performance-shaders.enable"),
-                    marker("mafia2-vulkan-v93-performance-passes.enable")));''')
-    p.write_text('#include "v144_policy.hpp"\n'+s)
+                  "marker(\"mafia2-vulkan-v93-performance-passes.enable\")",
+                  "Accepted candidates still pass the original validation below."):
+        if proof not in s:raise RuntimeError("V144 cumulative shader proof missing: "+proof)
     shutil.copyfile(HERE/"policy.hpp",root/"src/v144_policy.hpp")
-    print("V144: candidate shader recipe, exact depth vertex, adjacent draw batching, 512 submit threshold; explicit baseline")
+    print("V144: original single shader recipe, exact depth vertex, adjacent draw batching, 512 submit threshold; explicit baseline")
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("component",choices=("renderer",))
