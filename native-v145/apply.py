@@ -18,8 +18,8 @@ def renderer(root):
     s=p.read_text()
     # Only widen the shader-discard case if the actual stage metadata
     # proves the combined flag contains precisely discard and depth output.
-    shader=(root/"src/shader.hpp").read_text()
-    discard_proven=bool(re.search(r"return\s+(?:discardsFragments\s*\|\|\s*writesDepth|writesDepth\s*\|\|\s*discardsFragments)\s*;",shader))
+    shader_headers=list((root/"src").rglob("*.hpp"))+list((root/"include").rglob("*.hpp"))
+    discard_proven=any(re.search(r"affectsDepthOrCoverage\s*\([^)]*\)\s*(?:const\s*)?\{\s*return\s+(?:discardsFragments\s*\|\|\s*writesDepth|writesDepth\s*\|\|\s*discardsFragments)\s*;\s*\}",h.read_text()) for h in shader_headers)
     shader_coverage="false" if discard_proven else "pixel.affectsDepthOrCoverage()"
     a=s.index("void Renderer::draw(const Draw& info)")
     b=s.index("void Renderer::clear(",a)

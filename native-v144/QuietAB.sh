@@ -2,7 +2,7 @@
 # Quiet A/B on V144; no INI, GPU driver, game saves or diagnostic changes.
 set -euo pipefail
 mode=${1:-}
-case "$mode" in baseline|high|no-shader|no-depth|no-batch|no-submit|restore) ;; *) echo "Usage: $0 baseline|high|no-shader|no-depth|no-batch|no-submit|restore"; exit 2;; esac
+case "$mode" in baseline|high|no-shader|no-depth|no-batch|no-submit|no-early-blend|restore) ;; *) echo "Usage: $0 baseline|high|no-shader|no-depth|no-batch|no-submit|no-early-blend|restore"; exit 2;; esac
 adb get-state >/dev/null
 adb shell "sh -s '$mode'" <<'SH'
 set -eu
@@ -10,7 +10,7 @@ mode=$1
 p=com.mafia2re.game
 cd /sdcard/Android/data/$p/files
 backup=.v144-profile-backup
-markers="mafia2-v144-baseline.enable mafia2-v144-no-shader.enable mafia2-v144-no-depth-vertex.enable mafia2-v144-no-batch.enable mafia2-v144-no-submit.enable"
+markers="mafia2-v144-baseline.enable mafia2-v144-no-shader.enable mafia2-v144-no-depth-vertex.enable mafia2-v144-no-batch.enable mafia2-v144-no-submit.enable mafia2-v146-no-early-blend.enable"
 am force-stop "$p"
 if [ "$mode" = restore ]; then
     [ -d "$backup" ] || { echo "No backup"; exit 0; }
@@ -39,6 +39,7 @@ no-shader) touch mafia2-v144-no-shader.enable;;
 no-depth) touch mafia2-v144-no-depth-vertex.enable;;
 no-batch) touch mafia2-v144-no-batch.enable;;
 no-submit) touch mafia2-v144-no-submit.enable;;
+no-early-blend) touch mafia2-v146-no-early-blend.enable;;
 esac
 echo "V144 mode: $mode. Restart game, same save/route, graphics and 120 FPS. No diagnostic markers created."
 SH

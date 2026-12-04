@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Engine-only LLVM IR PGO with source/toolchain identity."""
+"""LLVM IR PGO for generated engine and optional native host, with source/toolchain identity."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -12,7 +12,7 @@ MODULES=("all","physxcore","nxcooking","apex_release","apex_clothing",
          "apex_destructible","apex_emitter","apex_iofx","apex_particles")
 MAX_PROFILE=512*1024*1024
 
-def fingerprint(root, compiler, tune):
+def fingerprint(root, compiler, tune, scope='engine'):
     h=hashlib.sha256()
     def feed(s):
         h.update(s.encode());h.update(b"\0")
@@ -25,6 +25,11 @@ def fingerprint(root, compiler, tune):
         if not (d/"table.c").is_file():raise ValueError("Missing generated module "+name)
         paths+=sorted(p for p in d.iterdir() if p.is_file() and p.suffix in (".c",".h"))
     paths+=sorted((root/"third_party/x86recomp/runtime").rglob("*.h"))
+    if scope=="engine-host":
+        feed("m2v146-host-pgo-v1; C++17 -O2; native host, same NDK")
+        paths+=sorted(p for p in (root/"src/native").rglob("*")
+                      if p.is_file() and p.suffix in (".cpp",".h",".hpp",".inc")
+                      and p.name!="v134_pgo_id.hpp")
     for p in paths:
         feed(str(p.relative_to(root)))
         h.update(hashlib.sha256(p.read_bytes()).digest())
@@ -53,12 +58,13 @@ def prepare(a):
     out.mkdir(parents=True,exist_ok=True)
     (out/"pgo-flags.txt").write_text("")
     (out/"pgo-link.txt").write_text("")
+    (out/"pgo-host-flags.txt").write_text("")
     if a.mode=="normal":
         print("Normal quiet APK: no PGO instrumentation or runtime")
         return
     tool=a.ndk/"toolchains/llvm/prebuilt/linux-x86_64/bin"
     compiler=tool/"aarch64-linux-android26-clang"
-    identity=fingerprint(root,compiler,a.tune)
+    identity=fingerprint(root,compiler,a.tune,a.scope)
     (out/"pgo-profile-id.txt").write_text(identity+"\n")
     if a.mode=="train":
         (root/"src/native/v134_pgo_id.hpp").write_text('#pragma once\n#define M2V134_PGO_ID "'+identity+'"\n')
@@ -73,9 +79,14 @@ def prepare(a):
         subprocess.run([str(tool/"llvm-profdata"),"show",str(profile)],check=True)
         (out/"pgo-flags.txt").write_text("-fprofile-use="+str(profile))
         (out/"pgo-link.txt").write_text("-fprofile-use="+str(profile))
+    if a.scope=="engine-host":
+        (out/"pgo-host-flags.txt").write_text((out/"pgo-flags.txt").read_text())
+    obj=root/"build/android/arm64-v8a"
     for name in ("gen","genx"):
-        shutil.rmtree(root/"build/android/arm64-v8a"/name,ignore_errors=True)
-    print("PGO",a.mode,"identity",identity)
+        shutil.rmtree(obj/name,ignore_errors=True)
+    for f in obj.glob("*.o"):f.unlink()
+    (obj/"libmain.so").unlink(missing_ok=True)
+    print("PGO",a.mode,"scope",a.scope,"identity",identity)
 
 def self_test():
     import tempfile
@@ -102,6 +113,7 @@ if __name__=="__main__":
     p.add_argument("--ndk",type=Path)
     p.add_argument("--tune",default="cortex-a76")
     p.add_argument("--archive",type=Path)
+    p.add_argument("--scope",choices=("engine","engine-host"),default="engine")
     a=p.parse_args()
     if a.self_test:self_test()
     elif a.out and a.ndk:prepare(a)
