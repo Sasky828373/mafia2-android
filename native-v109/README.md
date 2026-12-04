@@ -5,3 +5,5 @@ The baseline D3D9 host checked g_graves.empty() outside g_mutex while other game
 V105–V108 remain cumulative, including full graphics defaults and device-confirmed sysmem on Adreno840v2. Existing INI overrides still win. The independent experimental GPU modes remain off by default to avoid reintroducing flicker. No new GPU work elimination is claimed for V109 itself.
 
 100000 chronological/wraparound test cases are included in x86-64 and ARM64 CI. The actual build and device validation are pending at commit time.
+
+Build requested: cumulative V105–V109 integration, native regression tests and signed Android ARM64 APK.
