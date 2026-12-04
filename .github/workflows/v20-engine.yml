@@ -1,4 +1,4 @@
-name: V137 CopyChainFix Native ARM64 Vulkan
+name: V138 FiberCPU Native ARM64 Vulkan
 on:
   workflow_dispatch:
     inputs:
@@ -127,6 +127,7 @@ on:
       - 'native-v134/**'
       - 'native-v135/**'
       - 'native-v136/**'
+      - 'native-v138/**'
       - 'tools/repository_audit.py'
 permissions:
   contents: read
@@ -245,6 +246,11 @@ jobs:
           python3 -m py_compile native-v136/apply.py
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v136/test.cpp -o "$RUNNER_TEMP/v136-test"
           "$RUNNER_TEMP/v136-test"
+      - name: V138 permanent fiber lookup regression
+        run: |
+          python3 -m py_compile native-v138/apply.py
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -pthread native-v138/test.cpp -o "$RUNNER_TEMP/v138-test"
+          "$RUNNER_TEMP/v138-test"
       - name: Early full Vulkan patch-chain validation
         run: |
           set -euo pipefail
@@ -391,6 +397,7 @@ jobs:
           python3 native-v134/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v135/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v136/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v138/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Validate private input files
         shell: bash
         run: |
@@ -748,13 +755,14 @@ jobs:
           python3 native-v122/apply.py host .
           python3 native-v123/apply.py host .
           python3 native-v134/apply.py host .
+          python3 native-v138/apply.py host .
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-test"
           "$RUNNER_TEMP/v61-test"
       - name: Audit effective host and patched Vulkan source
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V137-source-audit-${{ matrix.mode }}
+          name: V138-source-audit-${{ matrix.mode }}
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -1169,15 +1177,15 @@ jobs:
           if [[ -f "$RUNNER_TEMP/pgo/pgo-profile-id.txt" ]]; then cp "$RUNNER_TEMP/pgo/pgo-profile-id.txt" output/; fi
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V137-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V138-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V137-CopyChainFix-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V137-CopyChainFix-$PGO_MODE.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V138-FiberCPU-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V138-FiberCPU-$PGO_MODE.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V137-CopyChainFix-${{ matrix.mode }}
+          name: Mafia2-V138-FiberCPU-${{ matrix.mode }}
           path: |
             output/*.apk
             output/GraphicsDebug.sh
@@ -1188,7 +1196,7 @@ jobs:
             output/pgo-profile-id.txt
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V137-engine-symbols.txt
+            output/V138-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
