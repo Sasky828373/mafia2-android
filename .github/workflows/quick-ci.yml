@@ -13,6 +13,7 @@ on:
       - native-v146/**
       - native-v147/**
       - native-v148/**
+      - native-v149/**
       - .github/workflows/quick-ci.yml
   pull_request:
     branches:
@@ -201,6 +202,8 @@ jobs:
           python3 native-v147/apply.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v148/apply.py
           python3 native-v148/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v149/apply.py
+          python3 native-v149/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Inspect exact shader specialization interfaces
         run: |
           cd "$RUNNER_TEMP/v19"
@@ -209,7 +212,8 @@ jobs:
           for name, needles in {
               "src/renderer.cpp": ["PipelineBinding Renderer::Impl::pipeline(", "VkResult Renderer::Impl::createOptimizedShader(", "VkShaderModule Renderer::Impl::"],
               "src/shader.cpp": ["StageCode", "alphaTest", "specializeDepth"],
-              "src/depth_vertex.cpp": ["specialize"],
+              "src/depth_vertex.cpp": ["removeUserOutputs("],
+              "src/alpha_test.cpp": ["alphaTestShader("],
               "src/shader.hpp": ["struct StageCode", "struct ProgramCode"],
               "include/m2vk.hpp": ["struct RenderState"],
           }.items():
