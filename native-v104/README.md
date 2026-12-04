@@ -13,3 +13,5 @@ Build retry requested: trigger cumulative V104 ARM64 workflow on the performance
 Retry cumulative build after billing update.
 
 Build verification: cumulative V104 with independent Copilot repair, V83 integration correction and early host-chain checks.
+
+Build verification: preserve existing V50/V52 work in V103; add independent Turnip sysmem comparison.
