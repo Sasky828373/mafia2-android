@@ -14,6 +14,6 @@ jobs:
     steps:
       - name: Confirm runner started
         run: |
-          echo "Runner started successfully"
+          echo "Runner started successfully (V140 independent probe)"
           uname -m
           c++ --version
