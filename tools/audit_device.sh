@@ -79,7 +79,7 @@ collect)
     adb shell dumpsys SurfaceFlinger --list > "$out/layers.txt"
     adb shell dumpsys thermalservice > "$out/thermal.txt" || true
     adb shell "for f in '$D'/*.enable; do [ ! -f \"\$f\" ] || basename \"\$f\"; done; true" > "$out/markers.txt"
-    adb shell "for f in '$D'/mafia2-vulkan-startup*.log '$D'/mafia2-native*.log '$D'/mafia2-vulkan-ubwc*.log '$D'/mafia2-vulkan-profil*.csv; do [ ! -f \"\$f\" ] || printf '%s\n' \"\$f\"; done; true" |
+    adb shell "for f in '$D'/mafia2-vulkan-startup*.log '$D'/mafia2-native*.log '$D'/mafia2-vulkan-ubwc*.log '$D'/mafia2-vulkan-profil*.csv '$D'/mafia2-vulkan-surface.log '$D'/mafia2-vulkan-uniform-path.log; do [ ! -f \"\$f\" ] || printf '%s\n' \"\$f\"; done; true" |
         tr -d '\r' | while IFS= read -r f; do [ -z "$f" ] || adb pull "$f" "$out/" || true; done
     echo "Saved $out. Compare timestamps and actual TU_DEBUG in startup logs; requested flags alone are not proof. Display dumps can contain other app/layer names; review before sharing."
     ;;
