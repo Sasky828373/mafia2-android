@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "guest.h"
+#include "key_index.hpp"
 
 namespace native {
 bool PresentRect(int* x, int* y, int* w, int* h);  // user32.cpp
@@ -34,7 +35,7 @@ struct KeyMap {
 };
 
 // Scancodes, not keycodes: the game binds physical keys, so a Russian layout still gives WASD.
-const KeyMap kKeys[] = {
+constexpr KeyMap kKeys[] = {
     {SDL_SCANCODE_ESCAPE, 0x1b, 0x01, false}, {SDL_SCANCODE_1, '1', 0x02, false}, {SDL_SCANCODE_2, '2', 0x03, false},
     {SDL_SCANCODE_3, '3', 0x04, false}, {SDL_SCANCODE_4, '4', 0x05, false}, {SDL_SCANCODE_5, '5', 0x06, false},
     {SDL_SCANCODE_6, '6', 0x07, false}, {SDL_SCANCODE_7, '7', 0x08, false}, {SDL_SCANCODE_8, '8', 0x09, false},
@@ -79,11 +80,17 @@ const KeyMap kKeys[] = {
     {SDL_SCANCODE_PAUSE, 0x13, 0x45, false},
 };
 
+constexpr std::size_t kKeyCount=sizeof(kKeys)/sizeof(kKeys[0]);
+constexpr auto kBySdl=m2key::Index<SDL_NUM_SCANCODES,kKeyCount>(kKeys,
+    [](const KeyMap& k){return k.sdl;});
+constexpr auto kByDik=m2key::Index<256,kKeyCount>(kKeys,
+    [](const KeyMap& k){return uint8_t(k.scan | (k.extended ? 0x80 : 0));});
+constexpr auto kByVk=m2key::Index<256,kKeyCount>(kKeys,
+    [](const KeyMap& k){return k.vk;});
+
 const KeyMap* FindKey(SDL_Scancode s) {
-    for (const KeyMap& k : kKeys) {
-        if (k.sdl == s) return &k;
-    }
-    return nullptr;
+    const auto i=kBySdl.first(static_cast<std::size_t>(s));
+    return i==kBySdl.end?nullptr:&kKeys[i];
 }
 
 // Mouse buttons as the game has been told so far (bit 0 left, 1 right, 2 middle). On Android a press waits until the
@@ -198,10 +205,10 @@ std::vector<uint8_t> KeyboardDiks() {
 
 bool DikDown(uint8_t dik) {
     const Uint8* state = SDL_GetKeyboardState(nullptr);
-    for (const KeyMap& k : kKeys) {
-        if (uint8_t(k.scan | (k.extended ? 0x80 : 0)) == dik && (state[k.sdl] || g_injected[k.sdl])) return true;
-    }
-    return false;
+    return kByDik.any(dik,[&](std::uint16_t i){
+        const auto sc=kKeys[i].sdl;
+        return state[sc] || g_injected[sc];
+    });
 }
 
 void TakeMouseMotion(int32_t* dx, int32_t* dy, int32_t* dz) {
@@ -271,10 +278,7 @@ bool VkDown(uint32_t vk) {
         case 0xa5: return held(SDL_SCANCODE_RALT);
         default: break;
     }
-    for (const KeyMap& k : kKeys) {
-        if (k.vk == vk && held(k.sdl)) return true;
-    }
-    return false;
+    return kByVk.any(vk,[&](std::uint16_t i){return held(kKeys[i].sdl);});
 }
 
 // Bit i: DirectInput mouse button i (0 left, 1 right, 2 middle, 3/4 extra).

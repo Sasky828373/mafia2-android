@@ -8,10 +8,40 @@ import argparse
 import ast
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
+
+# These are review candidates, not detected bugs or proof of a hot path.
+PATTERNS = {
+    "cpu-loop": r"\b(?:for|while)\s*\(",
+    "allocation-copy": r"\b(?:malloc|calloc|realloc|mmap|memcpy|memmove|new|reserve|resize|push_back)\b",
+    "synchronization": r"\b(?:mutex|lock_guard|unique_lock|atomic|fetch_add|compare_exchange\w*)\b",
+    "wait-wakeup": r"\b(?:sleep_for|sleep_until|usleep|nanosleep|wait_for|wait_until|notify_one|notify_all|sched_yield)\b",
+    "logging-io": r"\b(?:Log|logError|fprintf|fopen|fwrite|fflush|printf|__android_log_print)\s*\(",
+    "gpu-commands": r"\b(?:vk)?(?:CmdDraw\w*|CmdCopy\w*|CmdBlit\w*|CmdClear\w*|CmdPipelineBarrier\w*|QueueSubmit\w*|QueuePresent\w*|WaitForFences|DeviceWaitIdle|FreeDescriptorSets)\s*\(",
+    "power-policy": r"\b(?:PerfHint\w*|TU_DEBUG|sched_setaffinity|preferredDisplayModeId|fps_limit|shader_prewarm)\b",
+}
+COMPILED = {k:re.compile(v) for k,v in PATTERNS.items()}
+
+def source_notes(data):
+    lines=data.decode("utf-8").splitlines()
+    result={}
+    for category,pattern in COMPILED.items():
+        matches=[i for i,line in enumerate(lines,1) if pattern.search(line)]
+        if matches:result[category]={"count":len(matches),"lines":matches}
+    return {"line_count":len(lines),"review_candidates":result,
+            "semantic_review":"not-established-by-automatic-scan"}
+
+def effective_sources(root):
+    # Only checked-in host and fully patched renderer directories, not
+    # private game assets or generated guest instruction dumps.
+    suffixes={".c",".cpp",".h",".hpp",".inc",".java"}
+    return [{"path":str(p.relative_to(root)),**source_notes(p.read_bytes())}
+            for p in sorted(root.rglob("*"))
+            if p.is_file() and not p.is_symlink() and p.suffix in suffixes]
 
 def audit(root):
     tracked=subprocess.check_output(["git","-C",str(root),"ls-files","-z"]).split(b"\0")
@@ -46,6 +76,8 @@ def audit(root):
             elif suffix in {".cpp",".c",".h",".hpp",".inc",".java",".patch",".md",".txt",".yml",".yaml"}:
                 data.decode("utf-8")
                 record["check"]="utf8-only"
+                if suffix in {".cpp",".c",".h",".hpp",".inc",".java",".patch"}:
+                    record.update(source_notes(data))
         except (ValueError,SyntaxError,UnicodeError,ET.ParseError,zipfile.BadZipFile,OSError,subprocess.CalledProcessError) as exc:
             record["ok"]=False
             record["error"]=str(exc)
@@ -69,7 +101,19 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root",type=Path,default=Path("."))
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--effective-host",type=Path)
+    parser.add_argument("--effective-renderer",type=Path)
     args=parser.parse_args()
+    if args.effective_host or args.effective_renderer:
+        result={}
+        for name,path in (("host",args.effective_host),("renderer",args.effective_renderer)):
+            if path:
+                if not path.is_dir():raise SystemExit(f"missing effective source: {path}")
+                result[name]=effective_sources(path)
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(result,indent=2,ensure_ascii=True)+"\n")
+        print("Effective source review candidates:",{k:len(v) for k,v in result.items()})
+        raise SystemExit(0)
     result=audit(args.root)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(result,indent=2,ensure_ascii=True)+"\n")
