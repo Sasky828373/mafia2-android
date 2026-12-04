@@ -21,16 +21,18 @@ def renderer(root):
     a=s.index("void Renderer::blit(Texture source")
     b=s.index("bool Renderer::repeatedFullCopy(",a)
     block=s[a:b]
-    block=edit(block,'''last.filter == effectiveFilter && sameRect(last.from, from) && sameRect(last.to, to)) {''',
-        '''last.filter == effectiveFilter &&
-                ((sameRect(last.from, from) && sameRect(last.to, to)) ||
-                 (copy && !vk.options.graphicsReference &&
-                  m2v135::covered(last.from,last.to,from,to)))) {''')
+    # V65 already implements containment, and V81 promotes valid hits.
+    # Preserve both instead of patching the obsolete V54 expression.
+    for proof in ("const bool contained = vk.options.exactContainedCopies && copy &&",
+                  "last.filter != effectiveFilter",
+                  "work::promoteCopyRecord(copyHistory,copyIndex)"):
+        if proof not in block: raise RuntimeError("V135 missing V65/V81 contract: "+proof)
     block=edit(block,'''    const auto transfer = copy ? VK_PIPELINE_STAGE_2_COPY_BIT : VK_PIPELINE_STAGE_2_BLIT_BIT;''',
         '''    // A previous destination->source exact copy is also a proof of
     // equality, provided the old source revision is still current and
     // the recorded destination region has not been overwritten.
-    if (dst && copy && !vk.options.graphicsReference && src.defined && dst->defined) {
+    if (dst && copy && vk.options.exactContainedCopies && vk.options.multiRegionCopyCache &&
+        !vk.options.graphicsReference && src.defined && dst->defined) {
         for (const auto& last : src.lastCopies[fromLayer]) {
             if (last.source == destination && last.sourceLayer == toLayer &&
                 last.sourceRevision == dst->contentRevisions[toLayer] &&
@@ -43,24 +45,8 @@ def renderer(root):
     }
     const auto transfer = copy ? VK_PIPELINE_STAGE_2_COPY_BIT : VK_PIPELINE_STAGE_2_BLIT_BIT;''')
     s=s[:a]+block+s[b:]
-    a=s.index("bool Renderer::repeatedFullCopy(")
-    b=s.index("void Renderer::blitToWindow(",a)
-    block=s[a:b]
-    block=edit(block,'''    return false;
-}
-''','''    if (!vk.options.graphicsReference) {
-        for (const auto& last : src.lastCopies[0])
-            if (last.source == destination && last.sourceLayer == 0 &&
-                last.sourceRevision == dst.contentRevisions[0] &&
-                last.filter == VK_FILTER_NEAREST &&
-                sameRect(last.from, {{0, 0}, dst.extent}) &&
-                sameRect(last.to, {{0, 0}, src.extent}))
-                return true;
-    }
-    return false;
-}
-''')
-    s=s[:a]+block+s[b:]
+    # Do not extend the bridge's pre-pass proof until its active-attachment
+    # and layout lifetime checks have dedicated reverse-copy tests.
     shutil.copyfile(HERE/"copy_proof.hpp",p.parent/"v135_copy_proof.hpp")
     p.write_text('#include "v135_copy_proof.hpp"\n'+s)
     p=root/"bridge.cpp"
@@ -72,7 +58,7 @@ def renderer(root):
     s=edit(s,"    verifyV75Regions(options.validation);",
            "    verifyV75Regions(options.validation);\n    verifyV135CopyProof(options.validation);")
     p.write_text(s)
-    print("V135: exact copy containment and reverse-copy equality; no image alias or stale-region reuse")
+    print("V135: preserve V65/V81 containment, add guarded reverse copy equality")
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("component",choices=("renderer",))

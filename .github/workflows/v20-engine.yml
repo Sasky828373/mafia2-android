@@ -1,4 +1,4 @@
-name: V136 RegionUnion Native ARM64 Vulkan
+name: V137 CopyChainFix Native ARM64 Vulkan
 on:
   workflow_dispatch:
     inputs:
@@ -245,6 +245,152 @@ jobs:
           python3 -m py_compile native-v136/apply.py
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v136/test.cpp -o "$RUNNER_TEMP/v136-test"
           "$RUNNER_TEMP/v136-test"
+      - name: Early full Vulkan patch-chain validation
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v19" output
+          if test -f native-v18/Makefile; then
+            cp -a native-v18/. "$RUNNER_TEMP/v19/"
+          elif test -f native-v18/Mafia2-Vulkan-ProUBWC-V18-Ultra120-Quellcode.zip; then
+            unzip -q native-v18/Mafia2-Vulkan-ProUBWC-V18-Ultra120-Quellcode.zip -d "$RUNNER_TEMP/v19"
+          elif test -n "${SOURCE_URL:-}"; then
+            curl -fsSL "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
+            unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/v19"
+          else
+            echo "::error::V18 source archive is missing. Upload to native-v18 or configure V18_SOURCE_URL."
+            exit 1
+          fi
+          test -f "$RUNNER_TEMP/v19/build-v17-apk.sh"
+          python3 native-v19/apply-v19.py "$RUNNER_TEMP/v19"
+          python3 native-v21/complete.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v22/optimize.py
+          python3 native-v22/optimize.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v23/efficiency.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v24/refine.py
+          python3 native-v24/refine.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v25/precision.py
+          python3 native-v25/precision.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v26/major.py
+          python3 native-v26/major.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v27/measured.py
+          python3 native-v27/measured.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v28/uniforms.py
+          python3 native-v28/uniforms.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v29/work_reduction.py
+          python3 native-v29/work_reduction.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v30/bandwidth.py
+          python3 native-v30/bandwidth.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v31/thermal_ubwc.py
+          python3 native-v31/thermal_ubwc.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v32/community_work.py
+          python3 native-v32/community_work.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v33/tile_work.py
+          python3 native-v33/tile_work.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v34/diagnostics.py
+          python3 native-v34/diagnostics.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v35/streaming.py
+          python3 native-v35/streaming.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v36/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v37/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v38/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v39/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v40/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v41/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v42/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v43/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v44/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v45/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v46/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v47/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v48/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v49/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v50/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v51/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v52/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v53/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v54/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v55/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v56/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v57/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v58/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v59/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v60/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v61/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v62/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v63/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v64/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v65/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v66/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v67/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v68/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v69/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v70/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v71/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v72/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v73/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v74/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v75/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v76/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v77/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v78/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v79/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v80/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v81/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v82/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v83/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v84/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v85/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v86/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v87/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v88/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v89/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v90/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v91/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v92/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v93/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v94/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v95/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v96/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v97/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v98/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v99/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v100/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v101/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v102/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v103/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v104/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v105/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v106/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v107/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v108/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v109/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v110/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v111/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v112/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v113/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v114/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v115/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v116/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v117/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v118/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v119/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v120/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v121/apply.py "$RUNNER_TEMP/v19"
+          python3 native-v122/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v123/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v124/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v125/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v126/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v127/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v128/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v129/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v130/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v131/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v132/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v133/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v134/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v135/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v136/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Validate private input files
         shell: bash
         run: |
@@ -604,157 +750,11 @@ jobs:
           python3 native-v134/apply.py host .
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-test"
           "$RUNNER_TEMP/v61-test"
-      - name: Obtain source and validate inputs
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/v19" output
-          if test -f native-v18/Makefile; then
-            cp -a native-v18/. "$RUNNER_TEMP/v19/"
-          elif test -f native-v18/Mafia2-Vulkan-ProUBWC-V18-Ultra120-Quellcode.zip; then
-            unzip -q native-v18/Mafia2-Vulkan-ProUBWC-V18-Ultra120-Quellcode.zip -d "$RUNNER_TEMP/v19"
-          elif test -n "${SOURCE_URL:-}"; then
-            curl -fsSL "$SOURCE_URL" -o "$RUNNER_TEMP/source.zip"
-            unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/v19"
-          else
-            echo "::error::V18 source archive is missing. Upload to native-v18 or configure V18_SOURCE_URL."
-            exit 1
-          fi
-          test -f "$RUNNER_TEMP/v19/build-v17-apk.sh"
-          python3 native-v19/apply-v19.py "$RUNNER_TEMP/v19"
-          python3 native-v21/complete.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v22/optimize.py
-          python3 native-v22/optimize.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v23/efficiency.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v24/refine.py
-          python3 native-v24/refine.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v25/precision.py
-          python3 native-v25/precision.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v26/major.py
-          python3 native-v26/major.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v27/measured.py
-          python3 native-v27/measured.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v28/uniforms.py
-          python3 native-v28/uniforms.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v29/work_reduction.py
-          python3 native-v29/work_reduction.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v30/bandwidth.py
-          python3 native-v30/bandwidth.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v31/thermal_ubwc.py
-          python3 native-v31/thermal_ubwc.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v32/community_work.py
-          python3 native-v32/community_work.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v33/tile_work.py
-          python3 native-v33/tile_work.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v34/diagnostics.py
-          python3 native-v34/diagnostics.py renderer "$RUNNER_TEMP/v19"
-          python3 -m py_compile native-v35/streaming.py
-          python3 native-v35/streaming.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v36/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v37/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v38/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v39/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v40/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v41/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v42/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v43/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v44/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v45/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v46/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v47/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v48/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v49/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v50/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v51/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v52/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v53/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v54/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v55/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v56/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v57/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v58/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v59/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v60/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v61/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v62/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v63/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v64/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v65/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v66/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v67/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v68/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v69/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v70/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v71/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v72/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v73/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v74/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v75/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v76/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v77/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v78/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v79/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v80/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v81/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v82/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v83/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v84/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v85/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v86/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v87/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v88/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v89/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v90/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v91/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v92/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v93/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v94/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v95/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v96/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v97/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v98/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v99/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v100/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v101/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v102/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v103/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v104/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v105/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v106/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v107/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v108/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v109/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v110/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v111/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v112/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v113/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v114/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v115/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v116/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v117/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v118/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v119/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v120/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v121/apply.py "$RUNNER_TEMP/v19"
-          python3 native-v122/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v123/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v124/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v125/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v126/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v127/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v128/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v129/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v130/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v131/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v132/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v133/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v134/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v135/apply.py renderer "$RUNNER_TEMP/v19"
-          python3 native-v136/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Audit effective host and patched Vulkan source
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V136-source-audit-${{ matrix.mode }}
+          name: V137-source-audit-${{ matrix.mode }}
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -1169,15 +1169,15 @@ jobs:
           if [[ -f "$RUNNER_TEMP/pgo/pgo-profile-id.txt" ]]; then cp "$RUNNER_TEMP/pgo/pgo-profile-id.txt" output/; fi
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V136-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V137-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V136-RegionUnion-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V136-RegionUnion-$PGO_MODE.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V137-CopyChainFix-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V137-CopyChainFix-$PGO_MODE.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V136-RegionUnion-${{ matrix.mode }}
+          name: Mafia2-V137-CopyChainFix-${{ matrix.mode }}
           path: |
             output/*.apk
             output/GraphicsDebug.sh
@@ -1188,7 +1188,7 @@ jobs:
             output/pgo-profile-id.txt
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V136-engine-symbols.txt
+            output/V137-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error

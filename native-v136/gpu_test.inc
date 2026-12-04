@@ -4,6 +4,7 @@ void verifyV136Union(bool validation) {
         options.extent={8,4};
         options.validation=validation;
         options.graphicsReference=reference;
+        options.exactContainedCopies=!reference;
         options.multiRegionCopyCache=true;
         options.extendedRegionCopyCache=true;
         m2vk::Renderer renderer(options);

@@ -10,7 +10,7 @@ def edit(s,a,b,n=1):
 def renderer(root):
     p=root/"src/renderer.cpp"
     s=p.read_text()
-    for proof in ("m2v135::covered(last.from,last.to,from,to)",
+    for proof in ("const bool contained = vk.options.exactContainedCopies && copy &&",
                   "if (history[i].source && !overlaps(history[i].to,to))",
                   "++dst->contentRevisions[toLayer];",
                   "src.format == targetFormat && from.extent.width == to.extent.width"):
@@ -22,7 +22,8 @@ def renderer(root):
     block=edit(block,marker,'''    // Existing single-record fast paths have already had their chance.
     // Reuse only disjoint exact-copy history with the same source revision.
     if (dst && copy && src.defined && dst->defined &&
-        !vk.options.graphicsReference && vk.options.extendedRegionCopyCache) {
+        !vk.options.graphicsReference && vk.options.multiRegionCopyCache &&
+        vk.options.exactContainedCopies && vk.options.extendedRegionCopyCache) {
         const auto& history = dst->lastCopies[toLayer];
         if (history[1].source && m2v136::covered(from,to,history,[&](const auto& last) {
             return last.source == source && last.sourceLayer == fromLayer &&
