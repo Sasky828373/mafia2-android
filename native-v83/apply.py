@@ -40,7 +40,16 @@ def host(root):
     block=s[begin:end]
     atomic_old="""                if (off == intptr_t(int32_t(off)))
                     __atomic_store_n(&hot[hi], (uint64_t(target) << 32) | uint32_t(int32_t(off)), __ATOMIC_RELAXED);"""
-    if block.count(old)==1:
+    # V36 already populates both caches; V38 changes the primary store to TLS.
+    # Preserve the already-correct compact hit rather than reapplying V83.
+    already="""                if (off == intptr_t(int32_t(off))) {
+                    const uint64_t cached = (uint64_t(target) << 32) | uint32_t(int32_t(off));
+                    __atomic_store_n(&hot_secondary[si], cached, __ATOMIC_RELAXED);
+                    hot[hi] = cached;
+                }"""
+    if block.count(already)==1 or block.count(new)==1:
+        pass
+    elif block.count(old)==1:
         block=block.replace(old,new)
     elif block.count(atomic_old)==1:
         block=block.replace(atomic_old,new)
