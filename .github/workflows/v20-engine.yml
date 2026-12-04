@@ -1,4 +1,4 @@
-name: V143 PoolBatch Native ARM64 Vulkan
+name: V144 HighImpact Native ARM64 Vulkan
 on:
   workflow_dispatch:
     inputs:
@@ -133,6 +133,7 @@ on:
       - 'native-v141/**'
       - 'native-v142/**'
       - 'native-v143/**'
+      - 'native-v144/**'
       - 'tools/repository_audit.py'
 permissions:
   contents: read
@@ -182,6 +183,11 @@ jobs:
         run: |
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v143/test.cpp -o "$RUNNER_TEMP/v143-test"
           "$RUNNER_TEMP/v143-test"
+      - name: V144 high-impact policy regression
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v144/test.cpp -o "$RUNNER_TEMP/v144-test"
+          "$RUNNER_TEMP/v144-test"
+          bash -n native-v144/QuietAB.sh
       - name: V115 descriptor pool accounting regression
         run: |
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v115/test.cpp -o "$RUNNER_TEMP/v115-pool-test"
@@ -425,6 +431,8 @@ jobs:
           python3 native-v142/apply.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v143/apply.py
           python3 native-v143/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v144/apply.py
+          python3 native-v144/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Validate private input files
         shell: bash
         run: |
@@ -790,7 +798,7 @@ jobs:
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V143-source-audit-${{ matrix.mode }}
+          name: V144-source-audit-${{ matrix.mode }}
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -1205,30 +1213,31 @@ jobs:
           mkdir -p output
           cp native-v49/GraphicsDebug.sh output/
           cp native-v49/README.md output/GraphicsDebug.md
-          cp native-v134/CollectPGO.py tools/measure_external.py tools/port_experiment.py output/
+          cp native-v134/CollectPGO.py tools/measure_external.py tools/port_experiment.py native-v144/QuietAB.sh output/
           if [[ -f "$RUNNER_TEMP/pgo/pgo-profile-id.txt" ]]; then cp "$RUNNER_TEMP/pgo/pgo-profile-id.txt" output/; fi
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V143-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V144-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V143-PoolBatch-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V143-PoolBatch-$PGO_MODE.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V144-HighImpact-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V144-HighImpact-$PGO_MODE.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V143-PoolBatch-${{ matrix.mode }}
+          name: Mafia2-V144-HighImpact-${{ matrix.mode }}
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/CollectPGO.py
+            output/QuietAB.sh
             output/measure_external.py
             output/port_experiment.py
             output/pgo-profile-id.txt
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V143-engine-symbols.txt
+            output/V144-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
