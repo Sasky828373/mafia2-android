@@ -42,13 +42,18 @@ def renderer(root):
             }
             return false;
         }();
+        unsigned v111Path=3; // full replacement fallback
         if (v111Trace) {
             static thread_local unsigned v111Seen=0;
             const unsigned memoryClass=!frame.crossFrameUniformShadow.empty()?0u:
                 frame.uploads.front().buffer.hostCached?1u:2u;
             const unsigned sizeClass=code.uniformBytes<32?0u:code.uniformBytes<256?1u:
                 code.uniformBytes<=4096?2u:3u;
-            const unsigned kind=memoryClass*8u+sizeClass*2u+unsigned(replacement->layout==&layout);
+            const bool sameLayout=replacement->layout==&layout;
+            if(sameLayout && sizeClass==1 && memoryClass!=2 && !options.graphicsReference) v111Path=2;
+            else if(sameLayout && sizeClass==2 && memoryClass==0) v111Path=0;
+            else if(sameLayout && sizeClass==2 && memoryClass==1 && !options.graphicsReference) v111Path=1;
+            const unsigned kind=memoryClass*8u+sizeClass*2u+unsigned(sameLayout);
             const unsigned bit=1u<<kind;
             if (!(v111Seen&bit)) {
                 v111Seen|=bit;
@@ -62,6 +67,29 @@ def renderer(root):
             }
         }
 #endif''')
+    edit(p,'''        counters.uniformBytes += uploadedBytes;
+        result.offset = replacementOffset;''','''#if defined(__ANDROID__)
+        if(v111Trace) {
+            static thread_local unsigned v111Samples=0;
+            static thread_local unsigned long long v111Calls[4]{},v111Logical[4]{},v111Writes[4]{};
+            ++v111Calls[v111Path];
+            v111Logical[v111Path]+=code.uniformBytes;
+            v111Writes[v111Path]+=uploadedBytes;
+            if(++v111Samples==1024) {
+                if(auto* f=std::fopen("mafia2-vulkan-uniform-path.log","a")) {
+                    const char* names[]={"shadow-V37","cached-V106","small-V107","full"};
+                    for(unsigned i=0;i<4;++i)
+                        std::fprintf(f,"path=%s replacements=%llu logicalBytes=%llu writtenBytes=%llu\\\\n",
+                            names[i],v111Calls[i],v111Logical[i],v111Writes[i]);
+                    std::fclose(f);
+                }
+                v111Samples=0;
+                for(unsigned i=0;i<4;++i)v111Calls[i]=v111Logical[i]=v111Writes[i]=0;
+            }
+        }
+#endif
+        counters.uniformBytes += uploadedBytes;
+        result.offset = replacementOffset;''')
     # No extra per-frame filesystem lookup. Keep periodic persistence by
     # default, test a longer cadence independently of graphics and FPS.
     edit(p,'''    if (frame.serial % 1800 == 0)
