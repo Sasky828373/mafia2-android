@@ -1,0 +1,2 @@
+# Full renderer validation on every transfer PR
+The tracked V18 archive contains the renderer source. Validate the entire cumulative patch chain on both the source-side transfer branch and the destination PR without private game inputs. Compile native host smoke/bridge targets with software Vulkan and compare reference pixel/coverage tests. No secrets, game EXE, PhysX or APK required. This is separate from the complete APK build. Failure of any source patch or smoke test is a real blocker, not evidence that an APK was built. Keep the chain synchronized with v20-engine.yml.
