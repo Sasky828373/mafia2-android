@@ -24,6 +24,15 @@ def host(root):
         Log("V49 graphics comparison: Turnip noubwc requested");
     }
     const std::string mode = Setting("vulkan_driver", "auto");''')
+    # Device-confirmed workaround: the Adreno840v2 sysmem-only test
+    # removed flicker and stutter. Do not disable lossless compression.
+    # Explicit TU_DEBUG, diagnostic markers and the GMEM opt-out win.
+    edit(p,'''        const char* debug = getenv("TU_DEBUG");''','''        if (model == "Adreno840v2" &&
+            access("mafia2-gfx-allow-gmem.enable", F_OK) != 0 &&
+            !getenv("TU_DEBUG")) {
+            setenv("TU_DEBUG", "sysmem", 0);
+        }
+        const char* debug = getenv("TU_DEBUG");''')
 def renderer(root):
     p=root/"include/m2vk.hpp"
     edit(p,"    bool exactRepeatedClears = true;","    bool exactRepeatedClears = true;\n    bool graphicsTrace = false;\n    bool graphicsReference = false;")
