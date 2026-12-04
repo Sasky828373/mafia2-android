@@ -68,6 +68,7 @@ def renderer(root):
         }
 #endif''')
     edit(p,'''        counters.uniformBytes += uploadedBytes;
+        counters.uniformBytesReused += code.uniformBytes - uploadedBytes;
         result.offset = replacementOffset;''','''#if defined(__ANDROID__)
         if(v111Trace) {
             static thread_local unsigned v111Samples=0;
@@ -89,6 +90,7 @@ def renderer(root):
         }
 #endif
         counters.uniformBytes += uploadedBytes;
+        counters.uniformBytesReused += code.uniformBytes - uploadedBytes;
         result.offset = replacementOffset;''')
     # No extra per-frame filesystem lookup. Keep periodic persistence by
     # default, test a longer cadence independently of graphics and FPS.
