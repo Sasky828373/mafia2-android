@@ -1,4 +1,8 @@
+#ifdef M2V110_TEST_INTEGRATED
+#include "v40_cull.h"
+#else
 #include "cull_tail.hpp"
+#endif
 #include <cassert>
 #include <cstdio>
 #include <random>
@@ -39,4 +43,21 @@ int main(){
         assert(a.inside==b.inside&&a.cross==b.cross);
     }
     std::puts("V110: 200000 exact two-plane predicate cases including NaNs and signed zero");
+#ifdef M2V110_TEST_INTEGRATED
+    for(unsigned n=0;n<20000;++n){
+        float mn[4],mx[4],planes[128];
+        for(auto& x:mn)x=value();
+        for(auto& x:mx)x=value();
+        for(auto& x:planes)x=value();
+        const unsigned count=n%33;
+        const std::uint32_t mask=count==32?UINT32_MAX:count?((1u<<count)-1):0u;
+        std::uint32_t ref=0,actual=0;
+        const auto a=M2CullBox(mn,mx,planes,mask,&ref);
+        const auto b=V40CullBox(mn,mx,planes,mask,&actual);
+        assert(a==b&&ref==actual);
+        assert(M2CullBoxAll(mn,mx,planes,count)==V40CullBoxAll(mn,mx,planes,count));
+    }
+    std::puts("V110: 40000 integrated culling comparisons (0-32 planes)");
+#endif
+
 }
