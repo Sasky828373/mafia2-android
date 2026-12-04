@@ -19,11 +19,7 @@ def renderer(root):
                   "writtenDepthAspects() != 0"):
         if proof not in block:raise RuntimeError("V148 bridge proof missing: "+proof)
     block=edit(block,"if (workReduction && !coverage && !clears && !pendingBackCopy.p)",
-        """static const bool exactNoOutputV148 =
-            !gameMarker("mafia2-gfx-reference.enable") &&
-            !gameMarker("mafia2-v144-baseline.enable") &&
-            !gameMarker("mafia2-v148-no-early-reject.enable");
-        if ((workReduction || exactNoOutputV148) && !coverage && !clears && !pendingBackCopy.p)""")
+        """if ((workReduction || exactNoOutputV148) && !coverage && !clears && !pendingBackCopy.p)""")
     block=edit(block,"if (alphaNever || depthNever || noColor || opaqueAlphaOnly || outside) {",
         """const bool rejectEarlyV148 = m2v148::candidate(exactNoOutputV148,
                 noColor,opaqueAlphaOnly,writtenDepthAspects() != 0);
@@ -33,6 +29,15 @@ def renderer(root):
         """if (ready && (rejectEarlyV148 ||
                     (workReduction && (alphaNever || realDepth || noColor || opaqueAlphaOnly || exactRasterExtent)))) {""")
     s=s[:a]+block+s[b:]
+    # gameMarker is Android-only; cache this once during device option
+    # initialization, not inside the hot draw method. Host keeps baseline.
+    s=edit(s,"    bool exactTileStores = false;",
+             "    bool exactTileStores = false;\n    bool exactNoOutputV148 = false;")
+    s=edit(s,"            o.flushOcclusionQueries=v94Submit.queryFlush;",
+        """            o.flushOcclusionQueries=v94Submit.queryFlush;
+            exactNoOutputV148 = !gameMarker("mafia2-gfx-reference.enable") &&
+                !gameMarker("mafia2-v144-baseline.enable") &&
+                !gameMarker("mafia2-v148-no-early-reject.enable");""")
     s=edit(s,'''            o.earlyOpaqueWriteDepth = o.strictEarlyReadDepth &&
                 gameMarker("mafia2-vulkan-v59-experimental-write-depth.enable") &&
                 !gameMarker("mafia2-vulkan-v59-reference-write-depth.enable");''',

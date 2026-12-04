@@ -201,6 +201,31 @@ jobs:
           python3 native-v147/apply.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v148/apply.py
           python3 native-v148/apply.py renderer "$RUNNER_TEMP/v19"
+      - name: Inspect exact shader specialization interfaces
+        run: |
+          cd "$RUNNER_TEMP/v19"
+          python3 - <<'PY'
+          from pathlib import Path
+          for name, needles in {
+              "src/renderer.cpp": ["PipelineBinding Renderer::Impl::pipeline(", "VkResult Renderer::Impl::createOptimizedShader(", "VkShaderModule Renderer::Impl::"],
+              "src/shader.cpp": ["StageCode", "alphaTest", "specializeDepth"],
+              "src/depth_vertex.cpp": ["specialize"],
+              "src/shader.hpp": ["struct StageCode", "struct ProgramCode"],
+              "include/m2vk.hpp": ["struct RenderState"],
+          }.items():
+              p=Path(name)
+              if not p.is_file(): continue
+              lines=p.read_text().splitlines()
+              seen=set()
+              for needle in needles:
+                  matches=[i for i,l in enumerate(lines) if needle in l]
+                  for i in matches[:2]:
+                      print(f"--- {name}:{i+1} {needle}")
+                      for j in range(max(0,i-2), min(len(lines),i+65)):
+                          if j not in seen:
+                              seen.add(j)
+                              print(f"{j+1}: {lines[j]}")
+          PY
       - name: Compile effective native renderer and verify pixels (no game assets)
         run: |
           set -euo pipefail
