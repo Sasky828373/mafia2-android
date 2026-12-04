@@ -80,7 +80,7 @@ def renderer(root):
                 if(auto* f=std::fopen("mafia2-vulkan-uniform-path.log","a")) {
                     const char* names[]={"shadow-V37","cached-V106","small-V107","full"};
                     for(unsigned i=0;i<4;++i)
-                        std::fprintf(f,"path=%s replacements=%llu logicalBytes=%llu writtenBytes=%llu\\\\n",
+                        std::fprintf(f,"path=%s replacements=%llu logicalBytes=%llu writtenBytes=%llu\\n",
                             names[i],v111Calls[i],v111Logical[i],v111Writes[i]);
                     std::fclose(f);
                 }

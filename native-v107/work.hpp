@@ -21,20 +21,23 @@ inline std::uint64_t shaderHash(const Word* p,std::size_t n) {
 // src is a separate packed temporary. Compare complete 16-byte registers.
 inline std::size_t uploadSmall(std::uint8_t* dst,std::uint8_t* shadow,const std::uint8_t* src,std::size_t n) {
     if(!n||!std::memcmp(shadow,src,n))return 0;
-    std::size_t written=0,i=0;
-    while(i<n){
-        const auto end=std::min(n,i+16);
-        if(!std::memcmp(shadow+i,src+i,end-i)){i=end;continue;}
-        const auto first=i;i=end;
-        while(i<n){
-            const auto next=std::min(n,i+16);
-            if(!std::memcmp(shadow+i,src+i,next-i))break;
-            i=next;
-        }
-        std::memcpy(dst+first,src+first,i-first);
-        if(dst!=shadow)std::memcpy(shadow+first,src+first,i-first);
-        written+=i-first;
+    // Compare each register once after the fast all-equal test.
+    // Close a dirty run at the first clean register; never compare it again.
+    std::size_t written=0, first=n;
+    const auto flush=[&](std::size_t end){
+        if(first==n)return;
+        std::memcpy(dst+first,src+first,end-first);
+        if(dst!=shadow)std::memcpy(shadow+first,src+first,end-first);
+        written+=end-first;
+        first=n;
+    };
+    for(std::size_t i=0;i<n;i+=16){
+        const auto len=std::min(n-i,std::size_t(16));
+        if(std::memcmp(shadow+i,src+i,len)){
+            if(first==n)first=i;
+        }else flush(i);
     }
+    flush(n);
     return written;
 }
 }

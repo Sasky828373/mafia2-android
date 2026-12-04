@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <random>
 #include <vector>
+#include <deque>
 struct Grave{std::uint32_t frame;};
 int main(){
     std::mt19937 rng(109);
@@ -17,6 +18,12 @@ int main(){
         for(auto item:q)if(std::uint32_t(now-item.frame)>=3)++ref;
         assert(m2v109::readyPrefix(q,now,3,false)==ref);
         assert(m2v109::readyPrefix(q,now,3,true)==q.size());
+        std::deque<Grave> pending(q.begin(),q.end());
+        const auto remove=m2v109::readyPrefix(pending,now,3,false);
+        assert(remove==ref);
+        for(std::size_t i=0;i<remove;++i)pending.pop_front();
+        assert(pending.size()==q.size()-ref);
+        for(std::size_t i=0;i<pending.size();++i)assert(pending[i].frame==q[i+ref].frame);
     }
     std::vector<Grave> q{{0xfffffffeu},{0xffffffffu},{0},{1}};
     assert(m2v109::readyPrefix(q,1,3,false)==1);

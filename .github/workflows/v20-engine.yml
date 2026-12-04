@@ -1,4 +1,4 @@
-name: V111 PathAudit Native ARM64 Vulkan
+name: V112 WorkAudit Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -96,6 +96,8 @@ on:
       - 'native-v109/**'
       - 'native-v110/**'
       - 'native-v111/**'
+      - 'native-v112/**'
+      - 'tools/repository_audit.py'
 permissions:
   contents: read
 jobs:
@@ -109,6 +111,8 @@ jobs:
       BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
     steps:
       - uses: actions/checkout@v4
+      - name: Inventory and static screen of all tracked files
+        run: python3 tools/repository_audit.py --root . --output output/repository-audit.json
       - name: Early independent host-chain audit
         shell: bash
         run: |
@@ -599,6 +603,7 @@ jobs:
           python3 native-v109/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v110/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v111/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v112/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Install Android toolchain
         run: |
           sudo apt-get update
@@ -972,21 +977,22 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V111-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V112-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V111-PathAudit.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V111-PathAudit.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V112-WorkAudit.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V112-WorkAudit.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V111-PathAudit
+          name: Mafia2-V112-WorkAudit
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V111-engine-symbols.txt
+            output/V112-engine-symbols.txt
+            output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error

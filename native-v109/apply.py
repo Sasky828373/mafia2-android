@@ -12,9 +12,9 @@ def edit(p,old,new,n=1):
 def host(root):
     p=root/"src/native/d3d9.cpp"
     shutil.copyfile(HERE/"retirement.hpp",p.parent/"v109_retirement.hpp")
-    edit(p,'#include "v105_query.hpp"','#include "v105_query.hpp"\n#include "v109_retirement.hpp"')
+    edit(p,'#include "v105_query.hpp"','#include "v105_query.hpp"\n#include "v109_retirement.hpp"\n#include <deque>')
     edit(p,'''std::vector<Grave> g_graves;
-uint32_t g_present_count = 0;''','''std::vector<Grave> g_graves;
+uint32_t g_present_count = 0;''','''std::deque<Grave> g_graves;
 std::atomic<bool> g_graves_pending{false};
 std::atomic<uint32_t> g_present_count{0};''')
     edit(p,'''    size_t kept = 0;
@@ -26,7 +26,7 @@ std::atomic<uint32_t> g_present_count{0};''')
     const auto count=m2v109::readyPrefix(g_graves,now,kGraveFrames,all);
     for (std::size_t i=0;i<count;++i) {
         const Grave gr=g_graves[i];''')
-    edit(p,'''    g_graves.resize(kept);''','''    if(count) g_graves.erase(g_graves.begin(),g_graves.begin()+count);
+    edit(p,'''    g_graves.resize(kept);''','''    for(std::size_t i=0;i<count;++i) g_graves.pop_front();
     g_graves_pending.store(!g_graves.empty(),std::memory_order_release);''')
     edit(p,'''            g_graves.push_back({g, host, g_present_count});''','''            g_graves.push_back({g, host, g_present_count.load(std::memory_order_relaxed)});
             g_graves_pending.store(true,std::memory_order_release);''')
