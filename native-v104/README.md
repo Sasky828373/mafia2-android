@@ -11,3 +11,5 @@ CI run 47208364468 passed the V78–V104 isolated C++ preflight; full host integ
 Build retry requested: trigger cumulative V104 ARM64 workflow on the performance branch.
 
 Retry cumulative build after billing update.
+
+Build verification: cumulative V104 with independent Copilot repair, V83 integration correction and early host-chain checks.
