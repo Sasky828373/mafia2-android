@@ -80,7 +80,7 @@ def renderer(root):
                         trimmed.add(a, b);
                         changed += b - a;
                     };
-                    if (largeSparse) {
+                    if (work::coarseSparseScan(end-first,largeSparse)) {
                         work::hierarchicalGeometry(old, incoming, first, end,
                             [](const auto* a,const auto* b,std::size_t x,std::size_t y,auto fn) {
                                 work::changedGeometryBlocks(a,b,x,y,fn);

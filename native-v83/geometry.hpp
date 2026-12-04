@@ -15,6 +15,10 @@ inline bool largeSparseCandidate(const std::uint8_t* a,const std::uint8_t* b,
     }
     return false;
 }
+// Coarse exact memcmp is worthwhile for sparse ordinary ranges too.
+inline constexpr bool coarseSparseScan(std::size_t length,bool largeSparse) {
+    return largeSparse || (length>=64*1024 && length<=1024*1024);
+}
 template<class Scan,class Emit>
 inline void hierarchicalGeometry(const std::uint8_t* a,const std::uint8_t* b,
                                  std::size_t first,std::size_t end,Scan scan,Emit emit) {

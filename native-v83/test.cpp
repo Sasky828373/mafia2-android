@@ -18,6 +18,27 @@ int main(){
    hierarchicalGeometry(a.data(),b.data(),first,end,leaf,[&](auto x,auto y){assert(x>=prev&&y<=end&&x<y);std::copy(b.begin()+x,b.begin()+y,out.begin()+x);prev=y;});
    assert(out==b);++cases;
  }
+ assert(!coarseSparseScan(65535,false));
+ assert(coarseSparseScan(65536,false));
+ assert(coarseSparseScan(1024*1024,false));
+ assert(!coarseSparseScan(1024*1024+1,false));
+ assert(coarseSparseScan(4*1024*1024,true));
+ {
+   std::vector<std::uint8_t> a(1024*1024,17),b=a,out=a;
+   b[17]=5;b[1000000]=9;
+   unsigned leafCalls=0;std::size_t upload=0;
+   hierarchicalGeometry(a.data(),b.data(),0,a.size(),
+       [&](auto* x,auto* y,auto p,auto e,auto emit){++leafCalls;leaf(x,y,p,e,emit);},
+       [&](auto x,auto y){upload+=y-x;std::copy(b.begin()+x,b.begin()+y,out.begin()+x);});
+   assert(out==b && leafCalls==2 && upload==512);
+   std::fill(b.begin(),b.end(),99);
+   leafCalls=0;
+   hierarchicalGeometry(a.data(),b.data(),0,a.size(),
+       [&](auto* x,auto* y,auto p,auto e,auto emit){++leafCalls;leaf(x,y,p,e,emit);},
+       [&](auto x,auto y){std::copy(b.begin()+x,b.begin()+y,out.begin()+x);});
+   assert(out==b && leafCalls==64);
+   std::puts("V142: exact 1 MiB sparse and dense geometry checks");
+ }
  std::vector<std::uint8_t> a(4*1024*1024,0),b=a,out=a;
  assert(largeSparseCandidate(a.data(),b.data(),0,a.size()));
  b[12345]=7;b[3*1024*1024+15]=9;
