@@ -1,4 +1,4 @@
-name: V124 MaskedStores Native ARM64 Vulkan
+name: V125 CanonicalBlend Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -109,6 +109,7 @@ on:
       - 'native-v122/**'
       - 'native-v123/**'
       - 'native-v124/**'
+      - 'native-v125/**'
       - 'tools/repository_audit.py'
 permissions:
   contents: read
@@ -673,11 +674,12 @@ jobs:
           python3 native-v122/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v123/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v124/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v125/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Audit effective host and patched Vulkan source
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V124-source-audit
+          name: V125-source-audit
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -1063,22 +1065,22 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V124-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V125-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V124-MaskedStores.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V124-MaskedStores.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V125-CanonicalBlend.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V125-CanonicalBlend.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V124-MaskedStores
+          name: Mafia2-V125-CanonicalBlend
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V124-engine-symbols.txt
+            output/V125-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
