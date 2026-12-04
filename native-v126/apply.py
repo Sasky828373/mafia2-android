@@ -51,7 +51,11 @@ def renderer(root):
                 }''')
     # Resolve the reference marker only once, not once per pass.
     s=edit(s,'''                    const bool allowMixed = !gameMarker("mafia2-vulkan-v126-reference-aspects.enable");''',
-           '''                    static const bool allowMixed = !gameMarker("mafia2-vulkan-v126-reference-aspects.enable");''')
+           '''#if defined(__ANDROID__)
+                    static const bool allowMixed = !gameMarker("mafia2-vulkan-v126-reference-aspects.enable");
+#else
+                    constexpr bool allowMixed = true;
+#endif''')
     shutil.copyfile(HERE/"aspect_store.hpp",root/"src/v126_aspect_store.hpp")
     p.write_text('#include "src/v126_aspect_store.hpp"\n'+edit(s,"Mafia2 Vulkan V125 CanonicalBlend","Mafia2 Vulkan V126 AspectStores",2))
     t=(root/"tests/smoke.cpp").read_text()
