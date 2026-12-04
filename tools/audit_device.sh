@@ -26,19 +26,26 @@ if [ "$action" = restore ] && [ ! -d "$backup" ]; then
 fi
 am force-stop "$p"
 if [ "$action" = restore ]; then
+    # Keep the backup intact until every marker has been restored.
     for m in $managed; do
-        rm -f "$d/$m"
-        if [ -f "$backup/$m" ]; then mv "$backup/$m" "$d/$m"; fi
+        if [ -f "$backup/$m" ]; then cp "$backup/$m" "$d/$m"; else rm -f "$d/$m"; fi
     done
-    rmdir "$backup"
+    retired="$backup.restored"
+    test ! -e "$retired" || { echo "Previous backup cleanup needs inspection: $retired"; exit 1; }
+    mv "$backup" "$retired"
+    for m in $managed; do rm -f "$retired/$m"; done
+    rmdir "$retired"
     echo "Original managed markers restored. Restart the game."
     exit 0
 fi
 if [ ! -d "$backup" ]; then
-    mkdir "$backup"
+    pending="$backup.pending"
+    test ! -e "$pending" || { echo "Incomplete previous backup: $pending (original markers untouched)"; exit 1; }
+    mkdir "$pending"
     for m in $managed; do
-        if [ -f "$d/$m" ]; then mv "$d/$m" "$backup/$m"; fi
+        if [ -f "$d/$m" ]; then cp "$d/$m" "$pending/$m"; fi
     done
+    mv "$pending" "$backup"
 fi
 for m in $managed; do rm -f "$d/$m"; done
 case "$mode" in
