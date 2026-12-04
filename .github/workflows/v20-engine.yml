@@ -1,4 +1,4 @@
-name: V119 StateWork Native ARM64 Vulkan
+name: V120 QuietDispatch Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -104,6 +104,7 @@ on:
       - 'native-v117/**'
       - 'native-v118/**'
       - 'native-v119/**'
+      - 'native-v120/**'
       - 'tools/repository_audit.py'
 permissions:
   contents: read
@@ -168,6 +169,10 @@ jobs:
         run: |
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v119/test.cpp -o "$RUNNER_TEMP/v119-state-test"
           "$RUNNER_TEMP/v119-state-test"
+      - name: V120 quiet dispatcher regression
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v120/test.cpp -o "$RUNNER_TEMP/v120-dispatch-test"
+          "$RUNNER_TEMP/v120-dispatch-test"
       - name: Validate private input files
         shell: bash
         run: |
@@ -521,6 +526,7 @@ jobs:
           python3 native-v110/apply.py host .
           python3 native-v117/apply.py host .
           python3 native-v118/apply.py host .
+          python3 native-v120/apply.py host .
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-test"
           "$RUNNER_TEMP/v61-test"
       - name: Obtain source and validate inputs
@@ -652,11 +658,12 @@ jobs:
           python3 native-v117/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v118/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v119/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v120/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Audit effective host and patched Vulkan source
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V119-source-audit
+          name: V120-source-audit
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -713,6 +720,15 @@ jobs:
           git clone --depth 1 https://github.com/misyltoad/dxvk-native.git "$RUNNER_TEMP/dxvk-native"
           test -f "$RUNNER_TEMP/dxvk-native/include/native/directx/d3d9.h"
           test -f "$RUNNER_TEMP/dxvk-native/include/native/windows/windows.h"
+      - name: Build Android bridge early and verify APK payload
+        run: |
+          set -euo pipefail
+          export NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          export D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native"
+          git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
+          export SDL_INCLUDE="$RUNNER_TEMP/SDL2/include"
+          cd "$RUNNER_TEMP/v19"
+          bash build-v17-apk.sh "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/renderer-unsigned.apk"
       - name: Verify native Vulkan and D3D9 rendering with the software driver
         run: |
           set -euo pipefail
@@ -938,15 +954,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/ffmpeg-install
           key: v20-ffmpeg-n7.1.1-bink-ndk28.2-api26-arm64-v1
-      - name: Build native bridge and host dependencies
+      - name: Prepare native host dependencies
         run: |
           set -euo pipefail
           export NDK="$ANDROID_HOME/ndk/28.2.13676358"
           export D3D9_HEADERS="$RUNNER_TEMP/dxvk-native/include/native"
-          git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
           export SDL_INCLUDE="$RUNNER_TEMP/SDL2/include"
           cd "$RUNNER_TEMP/v19"
-          bash build-v17-apk.sh "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/renderer-unsigned.apk"
+          test -s "$RUNNER_TEMP/renderer-unsigned.apk"
           deps="$RUNNER_TEMP/host-deps"
           mkdir -p "$deps/lib" "$deps/include"
           ln -s "$SDL_INCLUDE" "$deps/include/SDL2"
@@ -1034,22 +1049,22 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V119-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V120-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V119-StateWork.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V119-StateWork.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V120-QuietDispatch.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V120-QuietDispatch.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V119-StateWork
+          name: Mafia2-V120-QuietDispatch
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V119-engine-symbols.txt
+            output/V120-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
