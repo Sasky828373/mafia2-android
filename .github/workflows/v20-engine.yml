@@ -102,6 +102,12 @@ jobs:
       BASE_URL: ${{ secrets.V16_BASE_APK_URL }}
     steps:
       - uses: actions/checkout@v4
+      - name: Early independent host-chain audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest tools/test_screen_host_chain.py
+          python3 tools/screen_host_chain.py --root . --strict
       - name: Early C++ regression preflight (V78-V104)
         shell: bash
         run: |
@@ -412,6 +418,58 @@ jobs:
             build/android/arm64-v8a/gen
             build/android/arm64-v8a/genx
           key: v23-objects-ndk28.2-O2-thin-tso-${{ steps.arm-tune.outputs.tune }}-${{ steps.engine-key.outputs.digest }}-${{ steps.engine-key.outputs.revision }}
+      - name: Apply cumulative host optimizations
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 native-v20/optimize-host.py
+          python3 native-v21/complete.py host
+          python3 native-v22/optimize.py host
+          python3 native-v23/efficiency.py host
+          python3 native-v24/refine.py host
+          python3 native-v25/precision.py host
+          python3 native-v27/measured.py host
+          python3 native-v29/work_reduction.py host
+          python3 native-v31/thermal_ubwc.py host
+          python3 native-v32/community_work.py host
+          python3 native-v34/diagnostics.py host
+          python3 native-v35/streaming.py host
+          python3 native-v36/apply.py host .
+          python3 native-v37/apply.py host .
+          python3 native-v38/apply.py host .
+          python3 native-v83/apply.py host .
+          python3 native-v85/apply.py host .
+          python3 native-v86/apply.py host .
+          python3 native-v39/apply.py host .
+          python3 native-v40/apply.py host .
+          python3 native-v41/apply.py host .
+          python3 native-v42/apply.py host .
+          python3 native-v43/apply.py host .
+          python3 native-v44/apply.py host .
+          python3 native-v45/apply.py host .
+          python3 native-v46/apply.py host .
+          python3 native-v49/apply.py host .
+          python3 native-v50/apply.py host .
+          python3 native-v51/apply.py host .
+          python3 native-v52/apply.py host .
+          python3 native-v61/apply.py host . --test-dir "$RUNNER_TEMP/v61-octree"
+          python3 native-v62/apply.py host .
+          python3 native-v90/apply.py host .
+          python3 native-v91/apply.py host .
+          python3 native-v95/apply.py host .
+          python3 native-v96/apply.py host .
+          python3 native-v97/apply.py host .
+          python3 native-v98/apply.py host .
+          python3 native-v99/apply.py host .
+          python3 native-v100/apply.py host .
+          python3 native-v101/apply.py host .
+          python3 native-v102/apply.py host .
+          python3 native-v103/apply.py host .
+          python3 native-v104/apply.py host .
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-test"
+          "$RUNNER_TEMP/v61-test"
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-arm-test"
+          qemu-aarch64 "$RUNNER_TEMP/v61-arm-test"
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -834,54 +892,6 @@ jobs:
       - name: Link optimized ARM64 engine and physics
         run: |
           set -euo pipefail
-          python3 native-v20/optimize-host.py
-          python3 native-v21/complete.py host
-          python3 native-v22/optimize.py host
-          python3 native-v23/efficiency.py host
-          python3 native-v24/refine.py host
-          python3 native-v25/precision.py host
-          python3 native-v27/measured.py host
-          python3 native-v29/work_reduction.py host
-          python3 native-v31/thermal_ubwc.py host
-          python3 native-v32/community_work.py host
-          python3 native-v34/diagnostics.py host
-          python3 native-v35/streaming.py host
-          python3 native-v36/apply.py host .
-          python3 native-v37/apply.py host .
-          python3 native-v38/apply.py host .
-          python3 native-v83/apply.py host .
-          python3 native-v85/apply.py host .
-          python3 native-v86/apply.py host .
-          python3 native-v39/apply.py host .
-          python3 native-v40/apply.py host .
-          python3 native-v41/apply.py host .
-          python3 native-v42/apply.py host .
-          python3 native-v43/apply.py host .
-          python3 native-v44/apply.py host .
-          python3 native-v45/apply.py host .
-          python3 native-v46/apply.py host .
-          python3 native-v49/apply.py host .
-          python3 native-v50/apply.py host .
-          python3 native-v51/apply.py host .
-          python3 native-v52/apply.py host .
-          python3 native-v61/apply.py host . --test-dir "$RUNNER_TEMP/v61-octree"
-          python3 native-v62/apply.py host .
-          python3 native-v90/apply.py host .
-          python3 native-v91/apply.py host .
-          python3 native-v95/apply.py host .
-          python3 native-v96/apply.py host .
-          python3 native-v97/apply.py host .
-          python3 native-v98/apply.py host .
-          python3 native-v99/apply.py host .
-          python3 native-v100/apply.py host .
-          python3 native-v101/apply.py host .
-          python3 native-v102/apply.py host .
-          python3 native-v103/apply.py host .
-          python3 native-v104/apply.py host .
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-test"
-          "$RUNNER_TEMP/v61-test"
-          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-arm-test"
-          qemu-aarch64 "$RUNNER_TEMP/v61-arm-test"
           mkdir -p "$RUNNER_TEMP/v24-thinlto"
           python3 - <<'PY'
           from pathlib import Path
