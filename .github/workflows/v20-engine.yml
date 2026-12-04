@@ -1,4 +1,4 @@
-name: V118 QuietQuery Native ARM64 Vulkan
+name: V119 StateWork Native ARM64 Vulkan
 on:
   workflow_dispatch:
   push:
@@ -103,6 +103,7 @@ on:
       - 'native-v116/**'
       - 'native-v117/**'
       - 'native-v118/**'
+      - 'native-v119/**'
       - 'tools/repository_audit.py'
 permissions:
   contents: read
@@ -163,6 +164,10 @@ jobs:
           python3 native-v118/test_patch.py
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v118/test.cpp -o "$RUNNER_TEMP/v118-query-test"
           "$RUNNER_TEMP/v118-query-test"
+      - name: V119 dynamic state command regression
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v119/test.cpp -o "$RUNNER_TEMP/v119-state-test"
+          "$RUNNER_TEMP/v119-state-test"
       - name: Validate private input files
         shell: bash
         run: |
@@ -646,11 +651,12 @@ jobs:
           python3 native-v116/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v117/apply.py renderer "$RUNNER_TEMP/v19"
           python3 native-v118/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 native-v119/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Audit effective host and patched Vulkan source
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V118-source-audit
+          name: V119-source-audit
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -1028,22 +1034,22 @@ jobs:
           cp native-v49/README.md output/GraphicsDebug.md
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V118-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V119-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V118-QuietQuery.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V118-QuietQuery.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V119-StateWork.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V119-StateWork.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V118-QuietQuery
+          name: Mafia2-V119-StateWork
           path: |
             output/*.apk
             output/GraphicsDebug.sh
             output/GraphicsDebug.md
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V118-engine-symbols.txt
+            output/V119-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
