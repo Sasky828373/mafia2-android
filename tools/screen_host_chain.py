@@ -110,6 +110,8 @@ class FsReader:
 
 def chain_from_workflow(text, step=STEP):
     """Ordered, de-duplicated patch scripts of one workflow step."""
+    if step == STEP and "name: Apply cumulative host optimizations" in text:
+        step = "Apply cumulative host optimizations"
     start = text.index("name: " + step)
     m = re.search(r"\n\s*-\s+name:", text[start + 1:])
     block = text[start:start + 1 + m.start()] if m else text[start:]
