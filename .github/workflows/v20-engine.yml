@@ -468,8 +468,6 @@ jobs:
           python3 native-v104/apply.py host .
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-test"
           "$RUNNER_TEMP/v61-test"
-          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-arm-test"
-          qemu-aarch64 "$RUNNER_TEMP/v61-arm-test"
       - name: Obtain source and validate inputs
         run: |
           set -euo pipefail
@@ -590,6 +588,13 @@ jobs:
           sudo apt-get install -y build-essential unzip libvulkan-dev libsdl2-dev cmake ninja-build mesa-vulkan-drivers vulkan-validationlayers spirv-tools zlib1g-dev qemu-user g++-aarch64-linux-gnu
           bash native-v68/install_sdk.sh ndk
           bash native-v68/install_sdk.sh build-tools
+      - name: Verify native ARM64 octree traversal after toolchain installation
+        run: |
+          set -euo pipefail
+          command -v aarch64-linux-gnu-g++
+          command -v qemu-aarch64
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -Wall -Wextra -Werror "$RUNNER_TEMP/v61-octree/test.cpp" -o "$RUNNER_TEMP/v61-arm-test"
+          qemu-aarch64 "$RUNNER_TEMP/v61-arm-test"
       - name: Restore public SPIRV build
         id: spirv-cache
         uses: actions/cache@v4
