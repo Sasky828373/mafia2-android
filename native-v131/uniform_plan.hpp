@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "v141_bool_pack.hpp"
 namespace m2v131 {
 struct Span {
     std::uint32_t bank,first,count,offset;
@@ -101,13 +102,7 @@ inline bool execute(const Plan& p,const Banks& banks,unsigned scalarBank,
         if(available){
             const auto* src=static_cast<const std::uint8_t*>(bank.data)+std::size_t(span.first)*stride;
             if(scalar){
-                for(std::size_t i=0;i<available;++i){
-                    std::uint32_t value;
-                    std::memcpy(&value,src+i*4,4);
-                    const std::uint32_t expected[4]={value!=0?1u:0u,0,0,0};
-                    if constexpr(Compare){if(std::memcmp(old+i*16,expected,16))return false;}
-                    else std::memcpy(dst+i*16,expected,16);
-                }
+                if(!m2v141::normalize<Compare>(src,available,dst,old))return false;
             }else{
                 if constexpr(Compare){if(std::memcmp(old,src,available*16))return false;}
                 else std::memcpy(dst,src,available*16);

@@ -10,7 +10,7 @@ def renderer(root):
     p=root/"src/renderer.cpp"
     s=p.read_text()
     a=s.index("bool Renderer::repeatedFullCopy(")
-    b=s.index("void Renderer::blitToWindow(",a)
+    b=s.index("\n}\n",a)+3
     block=s[a:b]
     for proof in ("last.source == source && last.sourceLayer == 0",
                   "last.sourceRevision == src.contentRevisions[0]",

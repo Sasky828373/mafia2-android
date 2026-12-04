@@ -1,4 +1,4 @@
-name: V140 PassProof Native ARM64 Vulkan
+name: V141 UniformNEON Native ARM64 Vulkan
 on:
   workflow_dispatch:
     inputs:
@@ -130,6 +130,7 @@ on:
       - 'native-v138/**'
       - 'native-v139/**'
       - 'native-v140/**'
+      - 'native-v141/**'
       - 'tools/repository_audit.py'
 permissions:
   contents: read
@@ -222,8 +223,12 @@ jobs:
           "$RUNNER_TEMP/v130-query-test"
       - name: V131 exact uniform plan regression
         run: |
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v131/test.cpp -o "$RUNNER_TEMP/v131-test"
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -I native-v141 native-v131/test.cpp -o "$RUNNER_TEMP/v131-test"
           "$RUNNER_TEMP/v131-test"
+      - name: V141 exact four-register bool regression
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v141/test.cpp -o "$RUNNER_TEMP/v141-test"
+          "$RUNNER_TEMP/v141-test"
       - name: V132 exact register metadata regression
         run: |
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined native-v132/test.cpp -o "$RUNNER_TEMP/v132-test"
@@ -408,6 +413,8 @@ jobs:
           python3 native-v139/apply.py renderer "$RUNNER_TEMP/v19"
           python3 -m py_compile native-v140/apply.py
           python3 native-v140/apply.py renderer "$RUNNER_TEMP/v19"
+          python3 -m py_compile native-v141/apply.py
+          python3 native-v141/apply.py renderer "$RUNNER_TEMP/v19"
       - name: Validate private input files
         shell: bash
         run: |
@@ -773,7 +780,7 @@ jobs:
         run: python3 tools/repository_audit.py --effective-host src/native --effective-renderer "$RUNNER_TEMP/v19" --output output/effective-source-audit.json
       - uses: actions/upload-artifact@v4
         with:
-          name: V140-source-audit-${{ matrix.mode }}
+          name: V141-source-audit-${{ matrix.mode }}
           path: |
             output/repository-audit.json
             output/effective-source-audit.json
@@ -1188,15 +1195,15 @@ jobs:
           if [[ -f "$RUNNER_TEMP/pgo/pgo-profile-id.txt" ]]; then cp "$RUNNER_TEMP/pgo/pgo-profile-id.txt" output/; fi
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p output
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V140-engine-symbols.txt
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" --defined-only --numeric-sort build/android/arm64-v8a/libmain.so > output/V141-engine-symbols.txt
           "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/v20-unsigned.apk" "$RUNNER_TEMP/v20-aligned.apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/v20-test.jks" -storepass android -keypass android -alias v20test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=V20 Experimental"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V140-PassProof-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
-          "$bt/apksigner" verify --verbose output/Mafia2-V140-PassProof-$PGO_MODE.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/v20-test.jks" --ks-pass pass:android --key-pass pass:android --out output/Mafia2-V141-UniformNEON-$PGO_MODE.apk "$RUNNER_TEMP/v20-aligned.apk"
+          "$bt/apksigner" verify --verbose output/Mafia2-V141-UniformNEON-$PGO_MODE.apk
           rm -f output/*.idsig
       - uses: actions/upload-artifact@v4
         with:
-          name: Mafia2-V140-PassProof-${{ matrix.mode }}
+          name: Mafia2-V141-UniformNEON-${{ matrix.mode }}
           path: |
             output/*.apk
             output/GraphicsDebug.sh
@@ -1207,7 +1214,7 @@ jobs:
             output/pgo-profile-id.txt
             output/V58-experimental-depth.txt
             output/V59-experimental-depth.txt
-            output/V140-engine-symbols.txt
+            output/V141-engine-symbols.txt
             output/repository-audit.json
             build/recomp/v21-reference-coverage.json
           if-no-files-found: error
