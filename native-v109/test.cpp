@@ -1,4 +1,5 @@
 #include "retirement.hpp"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <random>
